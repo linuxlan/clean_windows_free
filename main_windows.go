@@ -60,9 +60,9 @@ func main() {
 			os.Exit(differentUserExit)
 		}
 	}
-	title, profile := "净盘 2.2 · 普通模式", "WebView2"
+	title, profile := "净盘 2.2.1 · 普通模式", "WebView2"
 	if admin {
-		title, profile = "净盘 2.2 · 管理员模式", "WebView2-Admin"
+		title, profile = "净盘 2.2.1 · 管理员模式", "WebView2-Admin"
 	}
 	l := locations()
 	if l.local == "" || l.system == "" {

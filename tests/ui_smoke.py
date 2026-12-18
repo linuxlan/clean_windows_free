@@ -49,7 +49,7 @@ with sync_playwright() as driver:
     assert "普通模式" in page.locator(".accessMode").inner_text()
     assert "权限不足，扫描跳过 372 项" in page.locator(".scanNotice").inner_text()
     click(".scanNotice summary")
-    assert page.locator(".scanNotice details p").count() == 8
+    assert page.locator(".scanNotice details p").count() == 64
     assert "Access is denied" not in page.locator(".scanNotice").inner_text()
     click(".scanNotice summary")
     snap("denied")
@@ -129,7 +129,19 @@ with sync_playwright() as driver:
     click(".foldertitle button.outline")
     click("[data-analyze=drive]")
     page.wait_for_selector(".foldertitle")
-    assert "自动匹配 1 个指纹" in page.locator(".notice").inner_text()
+    assert "自动匹配 1 个指纹" in page.locator(".notice:not(.warn)").inner_text()
+    assert "权限不足" not in page.locator("main").inner_text()
+    assert page.locator("[data-elevate]").count() == 0
+    assert "8 项" in page.locator(".systemSkip").inner_text()
+    assert "9 项访问受限" in page.locator(".scanNotice").inner_text()
+    click(".systemSkip summary")
+    click(".scanNotice summary")
+    assert page.locator(".systemSkip details p").count() == 8
+    assert page.locator(".scanNotice details p").count() == 9
+    snap("restricted")
+    click(".systemSkip summary")
+    click(".scanNotice summary")
+    assert "未知" in page.locator(".usage").filter(has_text="SystemData").inner_text()
     snap("analysis")
     click("[data-mode=large]")
     page.select_option("#threshold", "1024")

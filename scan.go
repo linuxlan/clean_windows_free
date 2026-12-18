@@ -69,7 +69,7 @@ type report struct {
 	scanIssues
 }
 type progress func(string, int)
-type layout struct{ home, local, roaming, system, programData string }
+type layout struct{ home, local, roaming, system, programData, programFiles string }
 
 func sources(l layout, extra []source) []source {
 	var roots []source

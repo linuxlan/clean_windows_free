@@ -19,7 +19,7 @@ type folder struct {
 	Total, Direct int64
 	Files         int
 	children      []int
-	unreadable    bool
+	Unreadable    bool `json:",omitempty"`
 }
 type location struct {
 	Path, Label string
@@ -32,6 +32,8 @@ type analysis struct {
 	Found             []source
 	Unknown           []string
 	Links, Files      int
+	SystemDenied      int
+	SystemPaths       []string
 	scanIssues
 	At    string
 	nodes []*folder
@@ -56,6 +58,33 @@ func (a *analysis) page(id, offset int) (*listing, error) {
 	}
 	return p, nil
 }
+
+// Keep system access denials separate from unrelated failures. Only classify
+// after a real permission error. Never change how directories are traversed.
+func (a *analysis) readIssue(l layout, path string, err error) {
+	if errors.Is(err, os.ErrPermission) && l.systemLocation(path) {
+		a.SystemDenied++
+		if len(a.SystemPaths) < maxIssueExamples {
+			a.SystemPaths = append(a.SystemPaths, path)
+		}
+		return
+	}
+	a.issue(path, err)
+}
+
+func (l layout) systemLocation(path string) bool {
+	under := func(base string, parts ...string) bool {
+		return base != "" && contains(filepath.Join(base, filepath.Join(parts...)), path)
+	}
+	for _, name := range []string{"Windows Defender Advanced Threat Protection", "Windows Defender"} {
+		if under(l.programFiles, name) || under(l.programData, "Microsoft", name) {
+			return true
+		}
+	}
+	return under(l.programData, "Microsoft", "Windows", "SystemData") ||
+		under(filepath.VolumeName(path)+string(filepath.Separator), "System Volume Information")
+}
+
 func (a *analysis) largest(rows []location, limit int) []location {
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Total > rows[j].Total })
 	return rows[:min(limit, len(rows))]
@@ -160,8 +189,8 @@ func indexDrives(ctx context.Context, drives []string, l layout, tick progress, 
 		}
 		file, err := os.Open(path)
 		if err != nil {
-			a.issue(path, err)
-			node.unreadable = true
+			a.readIssue(l, path, err)
+			node.Unreadable = true
 			return node, false
 		}
 		defer file.Close()
@@ -169,9 +198,10 @@ func indexDrives(ctx context.Context, drives []string, l layout, tick progress, 
 		if !blocked && !inside && parent >= 0 {
 			kind = brand(name)
 		}
-		var localState, hasDefault, defaultEvidence, preferences, cache, evidence bool
+		var localState, hasDefault, defaultEvidence, preferences, cache, evidence, listed bool
 		for ctx.Err() == nil {
 			entries, readErr := file.ReadDir(512)
+			listed = listed || len(entries) > 0
 			for _, e := range entries {
 				if ctx.Err() != nil {
 					return node, false
@@ -181,7 +211,7 @@ func indexDrives(ctx context.Context, drives []string, l layout, tick progress, 
 				}
 				info, err := e.Info()
 				if err != nil {
-					a.issue(filepath.Join(path, e.Name()), err)
+					a.readIssue(l, filepath.Join(path, e.Name()), err)
 					continue
 				}
 				if linked(info) {
@@ -244,7 +274,8 @@ func indexDrives(ctx context.Context, drives []string, l layout, tick progress, 
 			}
 			if readErr != nil {
 				if !errors.Is(readErr, io.EOF) {
-					a.issue(path, readErr)
+					a.readIssue(l, path, readErr)
+					node.Unreadable = !listed
 				}
 				break
 			}
@@ -327,7 +358,7 @@ func mergeDiscovered(l layout, extra, previous []source, drives []string, a *ana
 			continue
 		}
 		if err := safeDirectory(s.Path); err != nil {
-			a.issue(s.Path, err)
+			a.readIssue(l, s.Path, err)
 			continue
 		}
 		found = append(found, s)

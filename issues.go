@@ -7,6 +7,8 @@ import (
 	"syscall"
 )
 
+const maxIssueExamples = 64
+
 // Totals cover every error, even when the UI sample list is full.
 type scanIssues struct {
 	Denied, Locked, Missing, Other int
@@ -17,7 +19,7 @@ func (s *scanIssues) classify(err error) string {
 	switch {
 	case errors.Is(err, fs.ErrPermission):
 		s.Denied++
-		return "权限不足"
+		return "访问受限"
 	case errors.Is(err, fs.ErrNotExist):
 		s.Missing++
 		return "文件已移动或删除"
@@ -40,7 +42,7 @@ func (s *scanIssues) classify(err error) string {
 
 func (s *scanIssues) issue(path string, err error) {
 	reason := s.classify(err)
-	if len(s.Warnings) < 8 {
+	if len(s.Warnings) < maxIssueExamples {
 		s.Warnings = append(s.Warnings, reason+" · "+path)
 	}
 }

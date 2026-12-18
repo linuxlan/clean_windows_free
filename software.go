@@ -107,7 +107,7 @@ func (c *catalog) measured(a *analysis) *catalog {
 		}
 	}
 	for _, n := range a.nodes {
-		if !n.unreadable {
+		if !n.Unreadable {
 			for _, id := range wanted[key(n.Path)] {
 				out.Sizes[id] = n.Total
 				out.Folders[id] = n.ID

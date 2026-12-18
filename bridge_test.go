@@ -110,6 +110,25 @@ func TestUIBridge(t *testing.T) {
 					}
 				}
 			}
+			if st.Analysis != nil && len(st.Analysis.Roots) > 0 && st.Analysis.Roots[0].Path == base {
+				a := *st.Analysis
+				l := layout{programData: "C:/ProgramData", programFiles: "C:/Program Files"}
+				a.readIssue(l, "C:/Program Files/Windows Defender Advanced Threat Protection/Classification/Configuration", os.ErrPermission)
+				a.readIssue(l, "C:/ProgramData/Microsoft/Windows/SystemData", os.ErrPermission)
+				for _, part := range []string{"Cache", "Cyber", "DataCollection", "Downloads", "SenseCM", "SenseNDR"} {
+					a.readIssue(l, "C:/ProgramData/Microsoft/Windows Defender Advanced Threat Protection/"+part, os.ErrPermission)
+				}
+				for i := range 9 {
+					a.readIssue(l, fmt.Sprintf("C:/Example/Restricted-%d", i), os.ErrPermission)
+				}
+				if st.Page != nil && st.Page.Current.Path == base {
+					page := *st.Page
+					page.Rows = append([]folder{{Path: "C:/ProgramData/Microsoft/Windows/SystemData", Unreadable: true}}, page.Rows...)
+					page.Count++
+					st.Page = &page
+				}
+				st.Analysis = &a
+			}
 			clone.Disks = []disk{{"C:", 79 << 30, 256 << 30}}
 			st.Report = &clone
 		}

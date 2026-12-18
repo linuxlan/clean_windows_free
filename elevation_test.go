@@ -89,7 +89,7 @@ func TestPermissionDiagnostics(t *testing.T) {
 	}
 	s.issue(path, fs.ErrNotExist)
 	s.issue(path, errors.New("非普通文件"))
-	if s.Denied != 372 || s.Missing != 1 || s.Other != 1 || len(s.Warnings) != 8 || s.Warnings[0] != "权限不足 · "+path {
+	if s.Denied != 372 || s.Missing != 1 || s.Other != 1 || len(s.Warnings) != maxIssueExamples || s.Warnings[0] != "访问受限 · "+path {
 		t.Fatal(s)
 	}
 }

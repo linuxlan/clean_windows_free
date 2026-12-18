@@ -14,7 +14,7 @@ import (
 
 func locations() layout {
 	folder := func(id *windows.KNOWNFOLDERID) string { p, _ := windows.KnownFolderPath(id, 0); return p }
-	return layout{folder(windows.FOLDERID_Profile), folder(windows.FOLDERID_LocalAppData), folder(windows.FOLDERID_RoamingAppData), folder(windows.FOLDERID_Windows), folder(windows.FOLDERID_ProgramData)}
+	return layout{folder(windows.FOLDERID_Profile), folder(windows.FOLDERID_LocalAppData), folder(windows.FOLDERID_RoamingAppData), folder(windows.FOLDERID_Windows), folder(windows.FOLDERID_ProgramData), folder(windows.FOLDERID_ProgramFiles)}
 }
 func localPath(path string) bool {
 	drive := filepath.VolumeName(path)

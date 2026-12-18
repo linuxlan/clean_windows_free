@@ -191,6 +191,8 @@
     if (!p) return ''
     const n = p.Current
     const folders = p.Rows || []
+    if (n.Unreadable)
+      return `<div class="pathline foldertitle">${n.Parent >= 0 ? `<button class="outline" data-node="${n.Parent}">上一级</button>` : ''}<b class="path">${esc(n.Path)}</b></div><p class="note">无法读取此目录，占用大小未知。</p>`
     return `<div class="pathline foldertitle">
       ${n.Parent >= 0 ? `<button class="outline" data-node="${n.Parent}">上一级</button>` : ''}
       <b class="path">${esc(n.Path)}</b>${locationButton(n.ID)}
@@ -202,6 +204,8 @@
         ? `<div class="panel"><div class="usage head"><span>子目录</span><span>占当前目录</span><span class="num">文件数</span><span class="num">占用</span></div>
     ${folders
       .map((r) => {
+        if (r.Unreadable)
+          return `<div class="usage"><span class="entry">${icon('folder')}<span class="path">${esc(shortPath(r.Path))}</span></span><span class="dim">未读取</span><span class="num dim">—</span><span class="num dim">未知</span></div>`
         const ratio = n.Total ? (100 * r.Total) / n.Total : 0
         return `<div class="usage">
         <button class="entry" data-node="${r.ID}" title="${esc(r.Path)}">${icon('folder')}<span class="path">${esc(shortPath(r.Path))}</span></button>
@@ -262,7 +266,7 @@
             `<button data-mode="${k}" aria-pressed="${mode === k}">${title}</button>`,
         )
         .join('')}</div>
-      ${mode === 'tree' && a.Roots.length > 1 ? `<div class="controls">${a.Roots.map((r) => `<button class="outline" data-node="${r.ID}">${esc(r.Path)} · ${bytes(r.Total)}</button>`).join('')}</div>` : ''}</div>
+      ${mode === 'tree' && a.Roots.length > 1 ? `<div class="controls">${a.Roots.map((r) => `<button class="outline" data-node="${r.ID}">${esc(r.Path)} · ${r.Unreadable ? '未知' : bytes(r.Total)}</button>`).join('')}</div>` : ''}</div>
       ${mode === 'tree' ? contentsPage() : rankedLocations(a)}
       <p class="note">按可读取文件的逻辑大小统计。硬链接可能重复计数，压缩文件、稀疏文件和受限目录会使结果与实际占用不同。</p>`
       }`
@@ -718,7 +722,7 @@
   function scanNotice(report) {
     if (!report) return ''
     const reasons = [
-      ['Denied', '权限不足'],
+      ['Denied', state.Admin ? '访问受限' : '权限不足'],
       ['Locked', '文件正在使用'],
       ['Missing', '文件已移动或删除'],
       ['Other', '其他原因'],
@@ -728,21 +732,32 @@
       .filter(([k]) => report[k])
       .map(([k, name]) => name + ' ' + amt(report[k]) + ' 项')
       .join(' · ')
-    const samples = report.Warnings || []
+    const examples = (paths, total, label) =>
+      paths?.length
+        ? `<details><summary>${label}（${paths.length < total ? '前 ' : ''}${paths.length} 项）</summary><div class="sampleList">${paths.map((x) => '<p class="path">' + esc(x) + '</p>').join('')}</div></details>`
+        : ''
+    const system = report.SystemDenied
+      ? `<div class="systemSkip"><b>已跳过 ${amt(report.SystemDenied)} 项受限的系统数据</b><p>Windows 限制访问这些位置，管理员也可能无法读取。占用未计入统计，无需处理。</p>${examples(report.SystemPaths, report.SystemDenied, '查看系统路径')}</div>`
+      : ''
     const help = report.Denied
       ? state.Admin
-        ? '已使用管理员权限。受保护的项目会保留，无需修改文件夹权限。'
+        ? '管理员模式已生效。以下项目未完全计入统计，无需重复授权。'
         : (state.AccessNote ? state.AccessNote + '。' : '') +
           '可继续清理已扫描的文件，或授权后重新扫描。'
       : '已保留这些项目，统计结果可能偏小。'
-    if (!total) return ''
+    if (!total) return system
     const summary =
       report.Denied === total
-        ? `权限不足，扫描跳过 ${amt(total)} 项`
+        ? state.Admin
+          ? `${system ? '另有 ' : ''}${amt(total)} 项访问受限`
+          : `权限不足，扫描跳过 ${amt(total)} 项`
         : `扫描跳过 ${amt(total)} 项 · ${counts}`
-    return `<div class="notice warn scanNotice"><div class="pathline"><div><b>${summary}</b><p>${help}</p></div>
+    return (
+      system +
+      `<div class="notice warn scanNotice"><div class="pathline"><div><b>${summary}</b><p>${help}</p></div>
     ${report.Denied && !state.Admin ? retryAccess() : ''}</div>
-    ${samples.length ? `<details><summary>查看原因（示例 ${samples.length} 项）</summary>${samples.map((x) => '<p class="path">' + esc(x) + '</p>').join('')}</details>` : ''}</div>`
+    ${examples(report.Warnings, total, '查看原因')}</div>`
+    )
   }
   function message() {
     const r = state.Result

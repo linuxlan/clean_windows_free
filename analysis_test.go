@@ -146,3 +146,40 @@ func TestApplicationGuard(t *testing.T) {
 		t.Fatal("changed target accepted")
 	}
 }
+
+func TestSystemAccessReporting(t *testing.T) {
+	root := fixture(t)
+	l := layout{programData: filepath.Join(root, "ProgramData"), programFiles: filepath.Join(root, "Program Files")}
+	a := &analysis{}
+	for _, rel := range []string{
+		"Program Files/Windows Defender Advanced Threat Protection/Classification/Configuration",
+		"ProgramData/Microsoft/Windows/SystemData",
+		"ProgramData/Microsoft/Windows Defender Advanced Threat Protection/Cache",
+		"ProgramData/Microsoft/Windows Defender Advanced Threat Protection/Cyber",
+		"ProgramData/Microsoft/Windows Defender Advanced Threat Protection/DataCollection",
+		"ProgramData/Microsoft/Windows Defender Advanced Threat Protection/Downloads",
+		"ProgramData/Microsoft/Windows Defender Advanced Threat Protection/SenseCM",
+		"ProgramData/Microsoft/Windows Defender Advanced Threat Protection/SenseNDR",
+	} {
+		path := filepath.Join(root, rel)
+		a.readIssue(l, path, &os.PathError{Path: path, Op: "open", Err: os.ErrPermission})
+	}
+	for _, rel := range []string{
+		"ProgramData/Microsoft/Windows/SystemData-old", "Documents/Windows Defender", "Program Files/Windows Defender Notes", "Windows/Temp", "Users/Admin/AppData", "backup/ProgramData/Microsoft/Windows/SystemData", "Docs/System Volume Information", "AppData/Local/Temp", "Client/Cache",
+	} {
+		a.readIssue(l, filepath.Join(root, rel), os.ErrPermission)
+	}
+	if a.SystemDenied != 8 || len(a.SystemPaths) != 8 || a.Denied != 9 || len(a.Warnings) != 9 {
+		t.Fatalf("%+v", a)
+	}
+	a.readIssue(l, a.SystemPaths[0], os.ErrNotExist)
+	if a.Missing != 1 || a.SystemDenied != 8 {
+		t.Fatal("misclassified non-permission error")
+	}
+	for range 80 {
+		a.readIssue(l, a.SystemPaths[0], os.ErrPermission)
+	}
+	if a.SystemDenied != 88 || len(a.SystemPaths) != maxIssueExamples {
+		t.Fatal("sample cap affected totals")
+	}
+}
