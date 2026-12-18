@@ -64,7 +64,7 @@ func main() {
 	scale := func(px uint) uint { return px * uint(dpi) / 96 }
 	view := webview.NewWithOptions(webview.WebViewOptions{
 		AutoFocus: true, DataPath: filepath.Join(l.local, "JingPan", "WebView2"),
-		WindowOptions: webview.WindowOptions{Title: "净盘 2.0 · 磁盘清理", IconId: 1, Width: min(scale(1080), uint(width)*95/100), Height: min(scale(840), uint(height)*90/100), Center: true},
+		WindowOptions: webview.WindowOptions{Title: "净盘 2.1 · 磁盘清理", IconId: 1, Width: min(scale(1080), uint(width)*95/100), Height: min(scale(840), uint(height)*90/100), Center: true},
 	})
 	if view == nil {
 		notice("无法创建窗口，请检查可用磁盘空间与 WebView2 运行时。")

@@ -45,6 +45,15 @@ with sync_playwright() as driver:
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
 
     page.wait_for_selector("[data-check=ads]")
+    page.locator(".row:has([data-check=ads])").get_by_text("3 个环境").wait_for()
+    click("#recommend")
+    summary = page.locator("dialog").inner_text()
+    assert "Telegram" not in summary and "QQ" not in summary and "微信" in summary
+    click("#cancel")
+    click("[data-cache=telegram]")
+    assert "无法重新下载" in page.locator("dialog").inner_text()
+    snap("telegram")
+    click("#cancel")
     click("[data-check=ads]")
     snap("home")
     click("nav [data-tab=rank]")
@@ -77,6 +86,7 @@ with sync_playwright() as driver:
     click("nav [data-tab=home]")
     page.set_viewport_size(dict(width=634, height=460))
     click("[data-check=all]")
+    assert not page.locator("[data-check=telegram]").is_checked()
     snap("small")
     click("[data-more=ads]")
     assert page.locator(".details").count() == 1
@@ -88,13 +98,17 @@ with sync_playwright() as driver:
     assert "AppData" in page.locator(".foldertitle").inner_text()
     assert page.locator(".usage .entry").count() == 3
     snap("appdata")
+    click(".scoped [data-cache=ads]")
+    assert "1.1 GB" in page.locator("dialog").inner_text()
+    assert "Apps/AdsPower Cache" not in page.locator("dialog").text_content()
+    click("#cancel")
     click(".usage .entry")
     page.wait_for_selector(".foldertitle button.outline")
     snap("local")
     click(".foldertitle button.outline")
     click("[data-analyze=drive]")
     page.wait_for_selector(".foldertitle")
-    assert "新增 1 个指纹" in page.locator(".notice").inner_text()
+    assert "自动匹配 1 个指纹" in page.locator(".notice").inner_text()
     snap("analysis")
     click("[data-mode=large]")
     page.select_option("#threshold", "1024")
@@ -110,11 +124,30 @@ with sync_playwright() as driver:
     click("#cancel")
     click("nav [data-tab=apps]")
     page.wait_for_selector(".program")
-    assert page.locator(".program").count() == 4
+    assert page.locator(".program").count() == 9
+    portable = page.locator(".program:has([data-cache=bit])")
+    assert "仅数据" in portable.inner_text() and "2 个环境" in portable.inner_text()
+    assert portable.locator("[data-removeapp]").count() == 0
     assert page.locator(".program [data-removeapp]").count() == 2
-    page.select_option("#apporder","measured")
+    page.select_option("#apporder", "measured")
     assert "目录实测" in page.locator(".program").first.inner_text()
     snap("apps")
+    click(".program [data-rank=ads]")
+    assert page.locator(".row.rank:not(.head)").count() == 3
+    click("nav [data-tab=apps]")
+    click(".program [data-cache=wechat]")
+    assert "843 MB" in page.locator("dialog").inner_text()
+    click("#confirm")
+    page.wait_for_selector(".notice")
+    assert "843 MB" in page.locator(".notice").first.inner_text()
+    assert page.locator("[data-cache=wechat]").count() == 0
+    click("[data-cache=qq]")
+    page.wait_for_selector("#checking")
+    snap("exit")
+    page.wait_for_selector("dialog #confirm")
+    assert "821 MB" in page.locator("dialog").inner_text()
+    click("#cancel")
+    click("nav [data-tab=apps]")
     page.fill("#appsearch", "Studio")
     assert page.locator(".program").count() == 1
     click("[data-removeapp]")

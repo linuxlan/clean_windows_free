@@ -24,17 +24,20 @@ type state struct {
 	AppData           string
 	Analysis          *analysis
 	Page              *listing
-	Stale             bool
+	Stale, Searching  bool
+	BusyApps          map[string]string
 	Catalog           *catalog
 }
 type session struct {
 	mu sync.Mutex
 	state
-	layout    layout
-	cancel    context.CancelFunc
-	open      func(string) error
-	installed func(context.Context) *catalog
-	launch    func(string, application) error
+	layout     layout
+	cancel     context.CancelFunc
+	search     <-chan *analysis
+	stopSearch context.CancelFunc
+	open       func(string) error
+	installed  func(context.Context) *catalog
+	launch     func(string, application) error
 }
 
 func (s *session) snapshot() state {
@@ -52,6 +55,10 @@ func (s *session) call(q request) (state, error) {
 	case "stop":
 		if s.cancel != nil && q.Version == s.Version {
 			s.cancel()
+			if s.Searching {
+				s.stopSearch()
+				s.search, s.Searching = nil, false
+			}
 		}
 		return s.snapshot(), nil
 	}
@@ -62,7 +69,33 @@ func (s *session) call(q request) (state, error) {
 	var paths []string
 	phase := "scan"
 	switch q.Op {
+	case "availability":
+		return state{BusyApps: running()}, nil
 	case "scan":
+		if s.Version == 0 && len(s.Drives) > 0 {
+			ctx, stop := context.WithCancel(context.Background())
+			ch := make(chan *analysis, 1)
+			s.search, s.stopSearch, s.Searching = ch, stop, true
+			go func(l layout, drives []string) {
+				ch <- indexDrives(ctx, drives, l, func(string, int) {}, true)
+			}(s.layout, s.Drives)
+		}
+	case "discovery":
+		if !s.Searching {
+			return s.snapshot(), nil
+		}
+		select {
+		case a := <-s.search:
+			s.stopSearch()
+			s.search, s.Searching = nil, false
+			merged := mergeDiscovered(s.layout, s.Extra, s.Discovered, nil, a)
+			if len(merged) == len(s.Discovered) {
+				return s.snapshot(), nil
+			}
+			s.Discovered = merged
+		default:
+			return state{Searching: true}, nil
+		}
 	case "browse", "locate":
 		p, err := s.Analysis.page(q.Index, q.Offset)
 		if err != nil {
@@ -121,6 +154,10 @@ func (s *session) call(q request) (state, error) {
 				return state{}, err
 			}
 		}
+		if q.Kind == "all" && s.Searching {
+			s.stopSearch()
+			s.search, s.Searching = nil, false
+		}
 		phase = "analyze"
 	case "add":
 		for _, d := range s.Discovered {
@@ -168,7 +205,9 @@ func (s *session) call(q request) (state, error) {
 	s.Phase = phase
 	s.Label = ""
 	s.Count = 0
-	s.Result = nil
+	if q.Op != "discovery" {
+		s.Result = nil
+	}
 	s.Version++
 	go s.work(ctx, phase, items, paths)
 	return s.snapshot(), nil

@@ -28,6 +28,12 @@ var categories = []category{
 	{"thumb", "资源管理器缩略图", "已关闭的缩略图缓存，浏览文件夹时重新生成"},
 	{"shaders", "显卡渲染缓存", "7 天前的 NVIDIA、AMD 着色器缓存"},
 	{"packages", "npm 与 pip 下载缓存", "30 天前的包缓存，下次安装可能需要联网"},
+	{"wechat", "微信", "网页与小程序渲染缓存，保留聊天记录与附件"},
+	{"qq", "QQ", "网页与图形缓存，保留聊天记录与附件"},
+	{"telegram", "Telegram", "媒体缓存需单独选择，可能需要联网重新下载"},
+	{"discord", "Discord", "网页、脚本与图形缓存"},
+	{"slack", "Slack", "网页、脚本与图形缓存"},
+	{"vscode", "Visual Studio Code", "网页、脚本与图形缓存，保留项目和设置"},
 }
 
 type source struct{ Kind, Path string }
@@ -79,6 +85,15 @@ func sources(l layout, extra []source) []source {
 		add("ads", base, "adspower_global", "adspower", "AdsPower Global", "AdsPower Browser", "AdsPowerGlobal", ".adspower_global", ".adspower", "adspower_local")
 		add("bit", base, "BitBrowser", "BitBrowser Global", "BitBrowserGlobal", "比特浏览器", "比特指纹浏览器", ".bitbrowser", "BitBrowserCache")
 	}
+	for _, base := range []string{l.local, l.roaming} {
+		add("wechat", base, "Tencent/WeChat", "Tencent/Weixin", "Tencent/xwechat", "WeChat", "Weixin")
+		add("qq", base, "Tencent/QQ", "Tencent/QQNT", "QQ", "QQNT")
+		add("telegram", base, "Telegram Desktop")
+	}
+	add("telegram", l.local, "Packages/TelegramMessengerLLP.TelegramDesktop_t4vj0pshhgkwm/LocalCache/Roaming/Telegram Desktop")
+	add("discord", l.roaming, "discord")
+	add("slack", l.roaming, "Slack")
+	add("vscode", l.roaming, "Code")
 	add("chrome", l.local, "Google/Chrome/User Data")
 	add("edge", l.local, "Microsoft/Edge/User Data")
 	add("gpu", l.local, "D3DSCache")
@@ -252,7 +267,7 @@ func scan(ctx context.Context, roots []source, now time.Time, tick progress) *re
 					if fingerprint(g.ID) && next == "" {
 						next = retainedSection(d.Name())
 					}
-					walk(path, i, protect || protected(d.Name()) || next != "", next)
+					walk(path, i, protect || protected(d.Name()) || next != "" || (g.ID == "temp" && appDataName(d.Name())), next)
 					continue
 				}
 				if !info.Mode().IsRegular() {
@@ -317,7 +332,7 @@ func protected(name string) bool {
 		return true
 	}
 	switch strings.ToLower(name) {
-	case "databases", "extension rules", "sync extension settings", "shared dictionary", "plugin data", "extensions", "extension state", "local extension settings", "indexeddb", "local storage", "session storage", "service worker", "sessions", "storage", "network", "downloads", "backup", "backups", "sync data", "file system", "webstorage", "snapshots":
+	case "msg", "msgattach", "filestorage", "msgfile", "message", "messages", "db_storage", "msg_attach", "nt_data", "filerecv", "image", "pic", "video", "audio", "ptt", "files", "chat", "chats", "file_recv", "chatlogs", "databases", "extension rules", "sync extension settings", "shared dictionary", "plugin data", "extensions", "extension state", "local extension settings", "indexeddb", "local storage", "session storage", "service worker", "sessions", "storage", "network", "downloads", "backup", "backups", "sync data", "file system", "webstorage", "snapshots":
 		return true
 	}
 	return false
@@ -383,7 +398,7 @@ func eligible(i *item, path string, modified, now time.Time) bool {
 	case "gpu":
 		return ext == ".bin" || ext == ".idx" || ext == ".cache" || ext == ".toc"
 	}
-	if !browser(i.Kind) {
+	if !guarded(i.Kind) {
 		return false
 	}
 	rel, err := filepath.Rel(i.Path, path)
@@ -391,6 +406,12 @@ func eligible(i *item, path string, modified, now time.Time) bool {
 		return false
 	}
 	dir := strings.ToLower(filepath.ToSlash(filepath.Dir(rel)))
+	if i.Kind == "telegram" {
+		return telegramPayload(dir, name)
+	}
+	if i.Kind == "wechat" || i.Kind == "qq" {
+		dir = embeddedCache(dir)
+	}
 	if first, rest, ok := strings.Cut(dir, "/"); ok && i.Profile && (first == "default" || strings.HasPrefix(first, "profile ")) {
 		dir = rest
 	}

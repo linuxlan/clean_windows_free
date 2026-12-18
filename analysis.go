@@ -71,7 +71,7 @@ var normalizeBrand = strings.NewReplacer(" ", "", "_", "", "-", "", ".", "")
 
 func brand(name string) string {
 	n := normalizeBrand.Replace(strings.ToLower(name))
-	for _, suffix := range []string{"", "global", "local", "browser", "cache", "data", "userdata", "globalcache", "globaldata", "profiles", "缓存", "数据"} {
+	for _, suffix := range []string{"", "global", "local", "browser", "cache", "data", "userdata", "globalcache", "browsercache", "globalprofiles", "localcache", "environment", "environments", "profile", "缓存目录", "环境", "环境缓存", "浏览器缓存", "globaldata", "profiles", "缓存", "数据"} {
 		switch strings.TrimSuffix(n, suffix) {
 		case "adspower", "adspowerbrowser":
 			return "ads"
@@ -102,9 +102,9 @@ func highlight(name string) string {
 		return "npm 缓存"
 	case "pip":
 		return "Python 工具目录"
-	case "wechat files", "xwechat_files", "weixin":
+	case "wechat files", "xwechat_files", "weixin", "wechat", "xwechat":
 		return "微信"
-	case "tencent files", "qq":
+	case "tencent files", "qq", "qqnt":
 		return "QQ"
 	case "telegram desktop":
 		return "Telegram"
@@ -133,20 +133,27 @@ func blockedDiscovery(name string) bool {
 }
 
 func inventory(ctx context.Context, drives []string, l layout, tick progress) *analysis {
+	return indexDrives(ctx, drives, l, tick, false)
+}
+
+// Startup discovery shares the inventory evidence rules but does not keep
+// the directory tree, collect file sizes or descend into excluded subtrees.
+func indexDrives(ctx context.Context, drives []string, l layout, tick progress, discoverOnly bool) *analysis {
 	a := &analysis{}
+	known := map[string]bool{}
+	if discoverOnly {
+		for _, s := range sources(l, nil) {
+			known[key(s.Path)] = true
+		}
+	}
 	// Treat a folder with a product name as a lead, not as proof. Require
 	// browser structure below it before adding a scan source.
 	var walk func(string, int, bool, bool) (*folder, bool)
 	walk = func(path string, parent int, blocked, inside bool) (*folder, bool) {
 		node := &folder{ID: len(a.nodes), Parent: parent, Path: path}
-		a.nodes = append(a.nodes, node)
-		file, err := os.Open(path)
-		if err != nil {
-			a.issue(path, err)
-			node.unreadable = true
-			return node, false
+		if !discoverOnly {
+			a.nodes = append(a.nodes, node)
 		}
-		defer file.Close()
 		name := strings.ToLower(filepath.Base(path))
 		if parent >= 0 {
 			blocked = blocked || blockedDiscovery(name) || strings.EqualFold(path, l.system)
@@ -154,6 +161,16 @@ func inventory(ctx context.Context, drives []string, l layout, tick progress) *a
 				blocked = true
 			}
 		}
+		if discoverOnly && (blocked || known[key(path)]) {
+			return node, false
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			a.issue(path, err)
+			node.unreadable = true
+			return node, false
+		}
+		defer file.Close()
 		kind := ""
 		if !blocked && !inside && parent >= 0 {
 			kind = brand(name)
@@ -164,6 +181,9 @@ func inventory(ctx context.Context, drives []string, l layout, tick progress) *a
 			for _, e := range entries {
 				if ctx.Err() != nil {
 					return node, false
+				}
+				if discoverOnly && !e.IsDir() && !strings.EqualFold(e.Name(), "Local State") && !strings.EqualFold(e.Name(), "Preferences") && !strings.EqualFold(e.Name(), "prefs.js") {
+					continue
 				}
 				info, err := e.Info()
 				if err != nil {
@@ -186,7 +206,9 @@ func inventory(ctx context.Context, drives []string, l layout, tick progress) *a
 					if lower == "default" && proof {
 						defaultEvidence = true
 					}
-					node.children = append(node.children, child.ID)
+					if !discoverOnly {
+						node.children = append(node.children, child.ID)
+					}
 					node.Total += child.Total
 					node.Files += child.Files
 					evidence = evidence || proof
@@ -200,6 +222,9 @@ func inventory(ctx context.Context, drives []string, l layout, tick progress) *a
 					localState = true
 				case "preferences", "prefs.js":
 					preferences = true
+				}
+				if discoverOnly {
+					continue
 				}
 				size := info.Size()
 				node.Direct += size
@@ -230,11 +255,13 @@ func inventory(ctx context.Context, drives []string, l layout, tick progress) *a
 				break
 			}
 		}
-		sort.Slice(node.children, func(i, j int) bool { return a.nodes[node.children[i]].Total > a.nodes[node.children[j]].Total })
-		if label := highlight(name); label != "" && node.Total > 0 {
-			a.Highlights = append(a.Highlights, location{path, label, node.Total, node.ID})
-			if len(a.Highlights) > 500 {
-				a.Highlights = a.largest(a.Highlights, 200)
+		if !discoverOnly {
+			sort.Slice(node.children, func(i, j int) bool { return a.nodes[node.children[i]].Total > a.nodes[node.children[j]].Total })
+			if label := highlight(name); label != "" && node.Total > 0 {
+				a.Highlights = append(a.Highlights, location{path, label, node.Total, node.ID})
+				if len(a.Highlights) > 500 {
+					a.Highlights = a.largest(a.Highlights, 200)
+				}
 			}
 		}
 		if blocked {
@@ -244,7 +271,7 @@ func inventory(ctx context.Context, drives []string, l layout, tick progress) *a
 		evidence = evidence || profile
 		if kind != "" && evidence {
 			a.Found = append(a.Found, source{kind, path})
-		} else if !inside && kind == "" && parent >= 0 && hasDefault && (localState || defaultEvidence) {
+		} else if !discoverOnly && !inside && kind == "" && parent >= 0 && hasDefault && (localState || defaultEvidence) {
 			if len(a.Unknown) < 1000 {
 				a.Unknown = append(a.Unknown, path)
 			}

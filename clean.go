@@ -43,6 +43,7 @@ func plan(r *report, ids []int) ([]*item, error) {
 func clean(ctx context.Context, items []*item, tick progress) result {
 	var out result
 	var checked time.Time
+	started := map[string]bool{}
 	var busy map[string]string
 	skip := func(path, reason string) {
 		out.Skipped++
@@ -56,7 +57,8 @@ func clean(ctx context.Context, items []*item, tick progress) result {
 				out.Stopped = true
 				return out
 			}
-			if browser(i.Kind) && time.Since(checked) > time.Second {
+			if guarded(i.Kind) && (!started[i.Kind] || time.Since(checked) > time.Second) {
+				started[i.Kind] = true
 				busy = running()
 				checked = time.Now()
 			}

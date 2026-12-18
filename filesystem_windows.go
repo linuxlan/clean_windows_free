@@ -88,7 +88,7 @@ func running() map[string]string {
 	busy := map[string]string{}
 	failed := func() map[string]string {
 		for _, c := range categories {
-			if browser(c.ID) {
+			if guarded(c.ID) {
 				busy[c.ID] = "无法检查进程，请重新扫描"
 			}
 		}
@@ -103,6 +103,9 @@ func running() map[string]string {
 	entry.Size = uint32(unsafe.Sizeof(entry))
 	for err = windows.Process32First(h, &entry); err == nil; err = windows.Process32Next(h, &entry) {
 		name := strings.ToLower(windows.UTF16ToString(entry.ExeFile[:]))
+		if kind := clientProcess(name); kind != "" {
+			busy[kind] = "正在运行，请先从任务栏右下角退出"
+		}
 		switch {
 		case strings.Contains(name, "adspower"), name == "sunbrowser.exe", name == "flowerbrowser.exe":
 			busy["ads"] = "请退出 AdsPower 后重新扫描"

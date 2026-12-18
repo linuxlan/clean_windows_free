@@ -179,7 +179,7 @@ func launch(action string, a application) error {
 		program = "ms-settings:appsfeatures"
 	case "uninstall":
 		if protectApp(a) {
-			return errors.New("已保护指纹浏览器")
+			return errors.New("已保护此软件的账号和数据")
 		}
 		switch a.Method {
 		case "settings":

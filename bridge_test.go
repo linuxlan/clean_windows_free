@@ -38,7 +38,12 @@ func TestUIBridge(t *testing.T) {
 	}
 	custom := filepath.Join(base, "other")
 	put(t, custom, "UserA/Default/GPUCache/index", 44)
-	add("../Roaming/Telegram Desktop/data/sample", 2260)
+	add("../Roaming/Telegram Desktop/tdata/user_data/media_cache/0/FA/123456ABCDEF", 2260)
+	add("../Roaming/Telegram Desktop/tdata/key_datas", 2)
+	add("../Roaming/Tencent/WeChat/XWeb/Default/Cache/Cache_Data/data_1", 843)
+	add("../Roaming/Tencent/WeChat/Msg/chat.db", 2156)
+	add("Tencent/QQ/Code Cache/js/1234567890abcdef_0", 821)
+	add("Tencent/QQ/nt_data/msg.db", 465)
 	add("../LocalLow/Sample/GameData/texture", 490)
 	add("../../Windows/Minidump/system.dmp", 633)
 	add("../../Windows/Logs/CBS/CbsPersist_20260517.cab", 352)
@@ -50,10 +55,13 @@ func TestUIBridge(t *testing.T) {
 	add("NVIDIA/DXCache/test.bin", 347)
 	add("Microsoft/Windows/WER/ReportArchive/a/Report.wer", 2)
 	add("../../Program Files/Studio/Library/main.dat", 980)
+	qqActive := true
 	var apps catalog
+	for _, name := range []string{"微信", "QQ", "Telegram Desktop"} {
+		apps.add(application{Name: name, Scope: "用户", Method: "exe"})
+	}
 	apps.add(application{Name: "Studio", Publisher: "Example Inc.", Version: "5.2.1", Path: filepath.Join(base, "Program Files", "Studio"), Estimate: 1024 << 20, Scope: "系统", Method: "exe"})
 	apps.add(application{Name: "AdsPower Global", Scope: "用户", Path: filepath.Join(root, "adspower_global"), Estimate: 410 << 20})
-	apps.add(application{Name: "比特指纹浏览器", Scope: "系统", Path: filepath.Join(root, "BitBrowser"), Estimate: 370 << 20})
 	apps.add(application{Name: "Example Notes", Scope: "应用包", Version: "2.1"})
 	s := session{state: state{Drives: []string{base}, AppData: appData}, layout: layout{local: root, roaming: filepath.Join(appData, "Roaming"), system: filepath.Join(base, "Windows")},
 		installed: func(context.Context) *catalog { return &apps },
@@ -70,12 +78,25 @@ func TestUIBridge(t *testing.T) {
 		if q.Op == "add" {
 			q.Path = custom
 		}
+		if q.Op == "availability" {
+			qqActive = false
+		}
 		st, e := s.call(q)
 		if e != nil {
 			t.Fatal(e)
 		}
 		if st.Report != nil {
 			clone := *st.Report
+			if qqActive {
+				clone.Groups = append([]*group(nil), clone.Groups...)
+				for j, g := range clone.Groups {
+					if g.ID == "qq" {
+						copyQQ := *g
+						copyQQ.Blocked = "QQ 正在运行"
+						clone.Groups[j] = &copyQQ
+					}
+				}
+			}
 			clone.Disks = []disk{{"C:", 79 << 30, 256 << 30}}
 			st.Report = &clone
 		}
