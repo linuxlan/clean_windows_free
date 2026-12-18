@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>净盘</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header><div class="wrap">
+<div class="brand"><svg viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#087565"/><path d="M7 21 10 11Q10 10 12 10h8m7 7 2 5v4q0 2-2 2H9q-2 0-2-2v-4q0-2 2-2h18q2 0 2 2m-17 2h3" stroke="white" stroke-width="2" stroke-linecap="round"/><path d="M26 4q0 6-6 7 6 1 6 7 1-6 7-7-6-1-7-7" fill="#afffce"/></svg>净盘</div>
+<nav><button data-tab="home">空间清理</button><button data-tab="rank">环境排行</button><button data-tab="paths">扫描目录</button></nav>
+<button id="refresh" class="outline"></button>
+</div></header>
+<main><div class="wrap" id="content"></div></main>
+<footer><div class="wrap" id="bottom"></div></footer>
+<dialog id="modal" aria-labelledby="modalTitle"></dialog>
+<div id="toast" role="alert" hidden></div>
+<script>/*SCRIPT*/</script>
+</body>
+</html>

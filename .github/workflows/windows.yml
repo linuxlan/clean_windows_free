@@ -1,0 +1,38 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
+      - name: Test on Windows and build x64 and ARM64
+        shell: bash
+        run: bash build.sh
+      - name: Verify executable checksums
+        shell: bash
+        working-directory: dist
+        run: sha256sum --check SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: JingPan-Windows
+          path: |
+            dist/JingPan-x64.exe
+            dist/JingPan-ARM64.exe
+            dist/SHA256SUMS.txt
+            dist/THIRD_PARTY_NOTICES.txt
+            dist/README.md
+          if-no-files-found: error

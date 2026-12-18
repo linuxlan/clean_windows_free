@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-18T09:08:00Z",
+  "title": "Design System: 净盘",
+  "extensions": {
+    "shadows": [{"name":"dialog","value":"0 14px 64px #122b3933","purpose":"确认清理"}],
+    "breakpoints": [{"name":"compact","value":"830px"},{"name":"narrow","value":"620px"}]
+  },
+  "components": [
+    {"name":"清理所选","kind":"button","refersTo":"button-primary","description":"打开确认对话框","html":"<button class='primary'>清理所选</button>","css":".primary{border:0;border-radius:7px;font:600 14px/1.35 'Segoe UI',sans-serif;color:white;background:#087565;padding:11px 20px}.primary:hover{background:#055e51}"},
+    {"name":"目录搜索","kind":"input","description":"按本地路径筛选环境","html":"<input type='search' placeholder='搜索环境目录'>","css":"input{border:1px solid #b9c9ce;border-radius:7px;padding:7px 9px;font-size:13px;width:165px}"}
+  ],
+  "narrative":{"northStar":"在删除前看清影响范围","overview":"用户通过磁盘容量、目录占用和可清缓存判断清理收益。","dos":["保留可核对的目录路径"],"donts":["避免把整个环境大小标为可清理"]}
+}
