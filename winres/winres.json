@@ -8,7 +8,7 @@
    "long-path-aware":true
  }}},
  "RT_VERSION":{"#1":{"0000":{
-   "fixed":{"file_version":"2.1.0.0","product_version":"2.1.0.0"},
+   "fixed":{"file_version":"2.2.0.0","product_version":"2.2.0.0"},
    "info":{"0804":{"ProductName":"净盘","FileDescription":"净盘 · 磁盘清理","InternalName":"JingPan","OriginalFilename":"JingPan.exe"}}
  }}}
 }

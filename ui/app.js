@@ -66,6 +66,7 @@
   const busy = () =>
     [
       'scan',
+      'elevating',
       'clean',
       'rescan',
       'programs',
@@ -248,8 +249,7 @@
         <p class="note">按盘符分析或选择全部固定磁盘，同时查找迁移过的 AdsPower 和比特浏览器环境。分析只读取文件属性，不会删除文件。</p>
         <div class="pathline"><div class="path"><b>当前用户的 AppData</b><small>${esc(state.AppData)} · Local、LocalLow、Roaming</small></div><button data-analyze="appdata" class="link">单独分析</button></div></div>
         <div class="panel disks">${disks()}</div>`
-          : `<div class="note">${esc(a.At)} 完成 · ${amt(a.Files)} 个文件 · 跳过 ${amt(a.Links)} 个链接和 ${amt(a.Errors)} 个无法读取的项目
-      ${a.Warnings?.length ? `<details><summary>查看部分原因</summary>${a.Warnings.map((w) => '<p class="path">' + esc(w) + '</p>').join('')}</details>` : ''}</div>
+          : `<div class="note">${esc(a.At)} 完成 · ${amt(a.Files)} 个文件 · 跳过 ${amt(a.Links)} 个链接</div>${scanNotice(a)}
       ${state.Stale ? '<div class="notice warn">清理后磁盘内容已变动，请重新分析以更新排行。</div>' : ''}
       ${a.Found?.length || pendingDirs().length ? `<div class="notice">自动匹配 ${a.Found?.length || 0} 个指纹浏览器目录 · 已跳过 ${pendingDirs().length} 个归属不明的目录 <button data-tab="rank" class="link">环境排行</button></div>` : ''}
       <div class="tools subnav"><div class="controls">${[
@@ -512,12 +512,15 @@
       }
       if (Op === 'programs') tab = 'apps'
       if (next.Version !== state.Version) {
+        $('#toast').hidden = true
         selected.clear()
         expanded.clear()
         limit = 80
         $('main').scrollTop = 0
       }
+      const returning = state.Phase === 'elevating' && next.Phase === 'ready'
       state = next
+      if (returning) notify(state.AccessNote)
       if (state.Phase === 'stopped') {
         intent = null
         notify('操作已停止')
@@ -608,7 +611,7 @@
   }
   function home() {
     const chart = disks()
-    return `<div class="tools"><h1>空间清理</h1><div class="controls"><button class="link" data-analyze="appdata">分析 AppData</button>
+    return `<div class="tools"><div class="line"><h1>空间清理</h1>${state.Admin ? '<span class="accessMode">管理员模式</span>' : '<span class="accessMode basic">普通模式</span>'}</div><div class="controls"><button class="link" data-analyze="appdata">分析 AppData</button>
     <button class="outline" data-analyze="all">${icon('drive')}全盘分析与浏览器深扫</button></div></div>
    ${chart ? '<div class="panel disks">' + chart + '</div>' : ''}
   ${advice()}<div class="tools"><div><h2>常规清理</h2><small>批量可选 ${bytes(sum(regularItems().filter(enabled)))}</small><button class="link" data-tab="windows">深度清理 ${bytes(sum(groups().filter((g) => deepKinds.includes(g.ID))))}</button></div><button class="link" data-tab="paths">${icon('folder')}管理扫描目录</button></div>
@@ -702,19 +705,58 @@
       })
       .join('')
   }
+  function retryAccess() {
+    return '<button class="outline retry" data-elevate>申请管理员权限并重扫</button>'
+  }
+  function askAccess() {
+    modal.innerHTML = `<h2 id="modalTitle">申请管理员权限并重新扫描？</h2>
+      <p>请在 Windows 授权窗口选择「是」。授权成功后将重新打开净盘并扫描常用目录，不会自动删除文件。</p>
+      <p class="note">重新启动会清空勾选、手动路径和分析结果。选择「否」将保留当前结果，继续使用普通模式。</p>
+      <div class="line actions"><button id="cancel" autofocus>取消</button><button class="primary" id="grant">继续授权</button></div>`
+    modal.showModal()
+  }
+  function scanNotice(report) {
+    if (!report) return ''
+    const reasons = [
+      ['Denied', '权限不足'],
+      ['Locked', '文件正在使用'],
+      ['Missing', '文件已移动或删除'],
+      ['Other', '其他原因'],
+    ]
+    const total = reasons.reduce((n, [key]) => n + (report[key] || 0), 0)
+    const counts = reasons
+      .filter(([k]) => report[k])
+      .map(([k, name]) => name + ' ' + amt(report[k]) + ' 项')
+      .join(' · ')
+    const samples = report.Warnings || []
+    const help = report.Denied
+      ? state.Admin
+        ? '已使用管理员权限。受保护的项目会保留，无需修改文件夹权限。'
+        : (state.AccessNote ? state.AccessNote + '。' : '') +
+          '可继续清理已扫描的文件，或授权后重新扫描。'
+      : '已保留这些项目，统计结果可能偏小。'
+    if (!total) return ''
+    const summary =
+      report.Denied === total
+        ? `权限不足，扫描跳过 ${amt(total)} 项`
+        : `扫描跳过 ${amt(total)} 项 · ${counts}`
+    return `<div class="notice warn scanNotice"><div class="pathline"><div><b>${summary}</b><p>${help}</p></div>
+    ${report.Denied && !state.Admin ? retryAccess() : ''}</div>
+    ${samples.length ? `<details><summary>查看原因（示例 ${samples.length} 项）</summary>${samples.map((x) => '<p class="path">' + esc(x) + '</p>').join('')}</details>` : ''}</div>`
+  }
   function message() {
     const r = state.Result
-    const links = sum(groups(), 'Links')
-    const skipped = sum(groups(), 'Skipped') - links
-    const warnings = state.Report?.Warnings || []
+    const normal =
+      tab === 'home' && state.Report && !state.Admin && !state.Report.Denied
     const details = (list) =>
       `<details><summary>查看原因</summary>${list.map((s) => '<p>' + esc(s) + '</p>').join('')}</details>`
     return (
       (r
-        ? `<div role="status" class="notice">${r.Stopped ? '清理已停止' : '清理结束'}，已删除 ${amt(r.Files)} 个文件，合计 ${bytes(r.Bytes)}。${r.Skipped ? '跳过 ' + amt(r.Skipped) + ' 个文件。' : ''}${diskChanges()}${r.Issues?.length ? details(r.Issues) : ''}</div>`
+        ? `<div role="status" class="notice">${r.Stopped ? '清理已停止' : '清理结束'}，已删除 ${amt(r.Files)} 个文件，合计 ${bytes(r.Bytes)}。${r.Skipped ? '跳过 ' + amt(r.Skipped) + ' 个文件。' : ''}${r.Denied ? '其中 ' + amt(r.Denied) + ' 项权限不足。' : ''}${diskChanges()}${r.Issues?.length ? details(r.Issues) : ''}</div>`
         : '') +
-      (skipped
-        ? `<div class="notice warn">有 ${amt(skipped)} 项无法读取，部分结果可能偏小。${warnings.length ? details(warnings) : ''}</div>`
+      scanNotice(state.Report) +
+      (normal
+        ? `<div class="notice pathline standard"><span>${esc(state.AccessNote || '当前使用普通模式，可继续扫描和清理。')}</span>${retryAccess()}</div>`
         : '')
     )
   }
@@ -729,6 +771,16 @@
       b.setAttribute('aria-current', String(tab === b.dataset.tab))
       b.disabled = busy()
     })
+    const elevating = state.Phase === 'elevating'
+    $('#refresh').disabled = elevating
+    if (elevating) {
+      $('#refresh').textContent = '等待授权'
+      content.innerHTML =
+        '<section class="work"><h1>正在申请管理员权限</h1><div class="track"></div><p>请在 Windows 弹窗中选择。拒绝授权将返回普通模式。</p></section>'
+      bottom.innerHTML =
+        '<span class="dim">授权只会重新扫描，不会自动删除文件</span>'
+      return
+    }
     $('#refresh').innerHTML = busy()
       ? '停止'
       : icon('refresh') +
@@ -807,7 +859,11 @@
     const b = e.target.closest('button')
     if (pending || !b || b.disabled || b.closest('form')) return
     const a = b.dataset
-    if (a.cache) quickClean(a.cache, a.root)
+    if (a.elevate !== undefined) askAccess()
+    else if (b.id === 'grant') {
+      modal.close()
+      run('elevate', { Confirm: true })
+    } else if (a.cache) quickClean(a.cache, a.root)
     else if (b.id === 'recommend') confirmClean(recommended())
     else if (a.analyze)
       run('analyze', {

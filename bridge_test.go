@@ -56,6 +56,7 @@ func TestUIBridge(t *testing.T) {
 	add("Microsoft/Windows/WER/ReportArchive/a/Report.wer", 2)
 	add("../../Program Files/Studio/Library/main.dat", 980)
 	qqActive := true
+	showDenied := true
 	var apps catalog
 	for _, name := range []string{"微信", "QQ", "Telegram Desktop"} {
 		apps.add(application{Name: name, Scope: "用户", Method: "exe"})
@@ -64,6 +65,7 @@ func TestUIBridge(t *testing.T) {
 	apps.add(application{Name: "AdsPower Global", Scope: "用户", Path: filepath.Join(root, "adspower_global"), Estimate: 410 << 20})
 	apps.add(application{Name: "Example Notes", Scope: "应用包", Version: "2.1"})
 	s := session{state: state{Drives: []string{base}, AppData: appData}, layout: layout{local: root, roaming: filepath.Join(appData, "Roaming"), system: filepath.Join(base, "Windows")},
+		elevate: func() error { return errCancelled }, quit: func() {},
 		installed: func(context.Context) *catalog { return &apps },
 		open:      func(string) error { return nil }, launch: func(string, application) error { return nil }}
 	in := json.NewDecoder(os.Stdin)
@@ -81,12 +83,23 @@ func TestUIBridge(t *testing.T) {
 		if q.Op == "availability" {
 			qqActive = false
 		}
+		if q.Op == "scan" && q.Version > 0 {
+			showDenied = false
+		}
 		st, e := s.call(q)
 		if e != nil {
 			t.Fatal(e)
 		}
 		if st.Report != nil {
 			clone := *st.Report
+			if showDenied {
+				for i := range 372 {
+					clone.issue(fmt.Sprintf("C:/Windows/Temp/Protected-%d", i), os.ErrPermission)
+				}
+			} else {
+				st.Admin = true
+				st.AccessNote = ""
+			}
 			if qqActive {
 				clone.Groups = append([]*group(nil), clone.Groups...)
 				for j, g := range clone.Groups {

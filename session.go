@@ -24,6 +24,8 @@ type state struct {
 	AppData           string
 	Analysis          *analysis
 	Page              *listing
+	Admin             bool
+	AccessNote        string
 	Stale, Searching  bool
 	BusyApps          map[string]string
 	Catalog           *catalog
@@ -35,13 +37,15 @@ type session struct {
 	cancel     context.CancelFunc
 	search     <-chan *analysis
 	stopSearch context.CancelFunc
+	elevate    func() error
+	quit       func()
 	open       func(string) error
 	installed  func(context.Context) *catalog
 	launch     func(string, application) error
 }
 
 func (s *session) snapshot() state {
-	if s.cancel != nil {
+	if s.cancel != nil || s.Phase == "elevating" {
 		return state{Phase: s.Phase, Label: s.Label, Count: s.Count, Version: s.Version, Result: s.Result}
 	}
 	return s.state
@@ -62,13 +66,31 @@ func (s *session) call(q request) (state, error) {
 		}
 		return s.snapshot(), nil
 	}
-	if s.cancel != nil || q.Version != s.Version {
+	if s.cancel != nil || s.Phase == "elevating" || q.Version != s.Version {
 		return state{}, errors.New("操作状态已改变，请稍后重试")
 	}
 	var items []*item
 	var paths []string
 	phase := "scan"
 	switch q.Op {
+	case "elevate":
+		if !q.Confirm || s.Admin || s.elevate == nil || s.quit == nil || s.Report == nil {
+			return state{}, errors.New("当前不能申请管理员权限")
+		}
+		// Keep the old version, scan and selection intact on cancellation.
+		s.Phase = "elevating"
+		go func() {
+			err := s.elevate()
+			if err == nil {
+				s.quit()
+				return
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.Phase = "ready"
+			s.AccessNote = accessNote(err)
+		}()
+		return s.snapshot(), nil
 	case "availability":
 		return state{BusyApps: running()}, nil
 	case "scan":

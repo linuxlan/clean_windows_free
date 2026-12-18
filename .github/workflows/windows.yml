@@ -22,6 +22,20 @@ jobs:
       - name: Test on Windows and build x64 and ARM64
         shell: bash
         run: bash build.sh
+      - name: Check startup on an already elevated Windows desktop
+        id: startup
+        env:
+          JINGPAN_TEST_BUILT_EXE: '1'
+        shell: pwsh
+        run: |
+          go test -count=1 -v -run '^TestWindowsAdminStartup$' . | Tee-Object -Variable startup
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($startup -match '--- PASS: TestWindowsAdminStartup') {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value 'verified=true'
+          }
+      - name: Confirm administrator window reached its first scan
+        if: steps.startup.outputs.verified == 'true'
+        run: Write-Output 'The built x64 EXE started WebView2 and requested its first scan.'
       - name: Verify executable checksums
         shell: bash
         working-directory: dist

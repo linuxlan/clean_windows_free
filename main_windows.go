@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	_ "embed"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -34,9 +35,34 @@ func notice(text string) {
 //go:generate go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64,arm64
 func main() {
 	windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_SYSTEM32)
+	admin := windows.GetCurrentProcessToken().IsElevated()
+	if admin {
+		// Don't inherit per-user WebView2 launch or debugging overrides.
+		for _, name := range []string{"WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "WEBVIEW2_USER_DATA_FOLDER", "WEBVIEW2_PIPE_FOR_SCRIPT_DEBUGGER"} {
+			_ = os.Unsetenv(name)
+		}
+	}
 	if v, e := webviewloader.GetInstalledVersion(); e != nil || v == "" {
 		notice("启动失败，请安装或修复 Microsoft Edge WebView2 运行时后再试。")
 		return
+	}
+	child := len(os.Args) > 1 && os.Args[1] == adminChild
+	exit, note := startAccess(admin, child, requestElevation)
+	if exit {
+		return
+	}
+	if child {
+		if len(os.Args) != 4 {
+			return
+		}
+		if sid, err := currentSID(); err != nil || sid != os.Args[2] {
+			// Never scan a different administrator's private profile.
+			os.Exit(differentUserExit)
+		}
+	}
+	title, profile := "净盘 2.2 · 普通模式", "WebView2"
+	if admin {
+		title, profile = "净盘 2.2 · 管理员模式", "WebView2-Admin"
 	}
 	l := locations()
 	if l.local == "" || l.system == "" {
@@ -44,7 +70,7 @@ func main() {
 		return
 	}
 	s := &session{layout: l, installed: installed, launch: launch,
-		state: state{Drives: fixedDrives(), AppData: filepath.Join(l.home, "AppData")},
+		state: state{Admin: admin, AccessNote: note, Drives: fixedDrives(), AppData: filepath.Join(l.home, "AppData")},
 		open: func(path string) error {
 			cmd := exec.Command(filepath.Join(l.system, "explorer.exe"), path)
 			if err := cmd.Start(); err != nil {
@@ -63,8 +89,8 @@ func main() {
 	}
 	scale := func(px uint) uint { return px * uint(dpi) / 96 }
 	view := webview.NewWithOptions(webview.WebViewOptions{
-		AutoFocus: true, DataPath: filepath.Join(l.local, "JingPan", "WebView2"),
-		WindowOptions: webview.WindowOptions{Title: "净盘 2.1 · 磁盘清理", IconId: 1, Width: min(scale(1080), uint(width)*95/100), Height: min(scale(840), uint(height)*90/100), Center: true},
+		AutoFocus: true, DataPath: filepath.Join(l.local, "JingPan", profile),
+		WindowOptions: webview.WindowOptions{Title: title, IconId: 1, Width: min(scale(1080), uint(width)*95/100), Height: min(scale(840), uint(height)*90/100), Center: true},
 	})
 	if view == nil {
 		notice("无法创建窗口，请检查可用磁盘空间与 WebView2 运行时。")
@@ -72,10 +98,19 @@ func main() {
 	}
 	defer view.Destroy()
 	view.SetSize(int(min(scale(650), uint(width)*95/100)), int(min(scale(490), uint(height)*90/100)), webview.HintMin)
+	s.elevate = requestElevation
+	s.quit = func() { view.Dispatch(view.Terminate) }
 	secret := rand.Text()
 	err := view.Bind("diskAction", func(key string, q request) (state, error) {
 		if key != secret {
 			return state{}, errors.New("会话无效")
+		}
+		if child && q.Op == "scan" {
+			child = false
+			if err := signalReady(os.Args[3]); err != nil {
+				s.quit()
+				return state{}, err
+			}
 		}
 		return s.call(q)
 	})

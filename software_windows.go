@@ -63,6 +63,7 @@ func nativeUninstaller(cmd string) string {
 	return ""
 }
 func readDesktop(ctx context.Context) *catalog {
+	elevated := windows.GetCurrentProcessToken().IsElevated()
 	c := &catalog{}
 	seen := map[string]bool{}
 	for _, v := range []struct {
@@ -107,7 +108,7 @@ func readDesktop(ctx context.Context) *catalog {
 			if filepath.IsAbs(path) && filepath.Dir(path) != path && localPath(path) {
 				a.Path = path
 			}
-			if numberValue(key, "NoRemove") == 0 {
+			if numberValue(key, "NoRemove") == 0 && !elevated {
 				if numberValue(key, "WindowsInstaller") == 1 && productCode.MatchString(name) {
 					a.Method = "msi"
 					a.target = name
@@ -142,6 +143,10 @@ func installed(ctx context.Context) *catalog {
 		// Fixed, read-only query. No arguments originate from the UI or registry.
 		cmd := exec.CommandContext(ctx, filepath.Join(sys, `WindowsPowerShell\v1.0\powershell.exe`), "-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference='Stop'; [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $apps=@(Get-AppxPackage -PackageTypeFilter Main | Where-Object { -not $_.NonRemovable } | Select-Object Name,InstallLocation,PublisherId,PackageFamilyName,@{n='Version';e={$_.Version.ToString()}}); ConvertTo-Json -InputObject $apps -Compress`)
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		if windows.GetCurrentProcessToken().IsElevated() {
+			cmd.Dir = sys
+			cmd.Env = append(cmd.Environ(), "PSModulePath="+filepath.Join(sys, `WindowsPowerShell\v1.0\Modules`))
+		}
 		var b []byte
 		b, err = cmd.Output()
 		if err == nil {

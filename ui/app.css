@@ -888,3 +888,30 @@ summary {
 .scoped .pathline {
   margin: 4px 0 0;
 }
+
+.accessMode {
+  color: var(--accent);
+  font-size: 12px;
+  border: 1px solid #bcded6;
+  font-weight: 600;
+  border-radius: 5px;
+  background: var(--tint);
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+.accessMode.basic,
+.notice.standard {
+  color: var(--muted);
+  background: #eef3f5;
+  border-color: var(--line);
+}
+.notice .retry {
+  font-size: 13px;
+  color: var(--accent);
+}
+.scanNotice details {
+  margin-top: 6px;
+}
+.scanNotice .pathline > div {
+  min-width: 0;
+}

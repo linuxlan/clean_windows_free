@@ -1,6 +1,15 @@
-# 净盘 2.1
+# 净盘 2.2
 
-适用于 Windows 10/11 的便携式清理工具。常见的 Intel 或 AMD 电脑运行 `JingPan-x64.exe`，Windows on ARM 电脑运行 `JingPan-ARM64.exe`。请以普通用户身份运行。若提示缺少运行时，请从 [Microsoft 官网](https://developer.microsoft.com/microsoft-edge/webview2/) 安装 WebView2 Evergreen Runtime。
+适用于 Windows 10/11 的便携式清理工具。常见的 Intel 或 AMD 电脑运行 `JingPan-x64.exe`，Windows on ARM 电脑运行 `JingPan-ARM64.exe`。双击即可启动。若提示缺少运行时，请从 [Microsoft 官网](https://developer.microsoft.com/microsoft-edge/webview2/) 安装 WebView2 Evergreen Runtime。
+
+## 首次打开与授权
+
+双击 EXE 后，如果当前进程还没有管理员权限，净盘会请求一次 [Windows 管理员授权](https://learn.microsoft.com/windows/win32/api/shellapi/nf-shellapi-shellexecutew)。标题栏和首页会标明当前模式。
+
+- **选择「是」** 后，净盘以管理员权限重新启动并扫描，可尝试读取 Windows 临时文件和错误报告。授权不会自动删除文件，清理仍需单独确认。
+- **选择「否」或关闭授权弹窗** 后，净盘继续使用普通模式，仍可分析磁盘和清理可访问的缓存。首页的「申请管理员权限并重扫」可再次请求授权。拒绝重试会保留当前结果和勾选。授权成功会开启新会话，手动路径、勾选和旧分析结果会重置。
+- 已有管理员权限时会直接进入管理员模式。系统策略可能影响是否显示弹窗。为避免误清理其他人的 AppData，若授权时使用不同的 Windows 账号，净盘会回到原账号的普通模式。
+- 权限不足、文件占用、已移动或删除等原因分别统计，最多显示 8 个扫描示例。管理员也可能无法访问受保护的文件，请保留这些项目，无需修改系统权限。跳过的数量不代表删除失败的数量。
 
 ## 获取 Windows 版本
 
@@ -10,6 +19,7 @@
 <summary>查看界面（示例数据）</summary>
 
 ![空间清理](https://raw.githubusercontent.com/linuxlan/clean_windows_free/main/previews/space-demo.png)
+![普通模式下的权限提示](https://raw.githubusercontent.com/linuxlan/clean_windows_free/main/previews/access-demo.png)
 ![环境排行](https://raw.githubusercontent.com/linuxlan/clean_windows_free/main/previews/rank-demo.png)
 
 ![AppData 分析](https://raw.githubusercontent.com/linuxlan/clean_windows_free/main/previews/appdata-demo.png)
@@ -34,7 +44,7 @@
 
 支持搜索名称、发布者和路径，按大小、名称或安装日期排序。登记大小由软件提供。全盘分析会根据安装路径匹配目录实测值，也可以点击「分析」单独统计有安装路径的软件。若软件共用一个目录，统计包含其中其他文件。安装目录通常不含分散在 AppData 中的用户数据。
 
-卸载独立于清理，必须逐项确认。净盘对识别到的 AdsPower、比特浏览器、微信、QQ 和 Telegram 禁用卸载，提供缓存清理入口。软件列表可按可清缓存大小排序，数据目录按同款软件汇总，指纹浏览器可以直接查看环境排行。已验证的 MSI 产品代码或符合限制的独立卸载程序由系统交互式启动。其余软件通过「去设置卸载」打开 Windows 应用列表，请核对名称后操作。不会执行静默卸载命令或自行删除安装目录。其他软件卸载时可能移除其账号配置和数据，请先备份。启动卸载程序不表示卸载成功，完成后请刷新软件。
+卸载独立于清理，必须逐项确认。净盘对识别到的 AdsPower、比特浏览器、微信、QQ 和 Telegram 禁用卸载，提供缓存清理入口。软件列表可按可清缓存大小排序，数据目录按同款软件汇总，指纹浏览器可以直接查看环境排行。管理员模式下的卸载操作统一转到 Windows 应用设置。普通模式下，已验证的 MSI 产品代码或符合限制的独立卸载程序由系统交互式启动。其余软件通过「去设置卸载」打开 Windows 应用列表，请核对名称后操作。不会执行静默卸载命令或自行删除安装目录。其他软件卸载时可能移除其账号配置和数据，请先备份。启动卸载程序不表示卸载成功，完成后请刷新软件。
 
 ## 首次清理
 
@@ -77,7 +87,7 @@
 
 总占用是扫描范围内可读取文件的逻辑大小之和，包含不清理的文件，不代表完整安装体积。环境按本地 Default、Profile、Preferences 等目录结构和标记识别。共享内核、未识别的环境和备份可能只计入目录总量。加密、压缩或非标准布局可能显示为 0 个环境或 0 B 可清缓存。磁盘压缩、稀疏文件、硬链接、后台写入和占用中的文件都会影响实际释放量。
 
-全盘分析与清理清单独立。净盘不自动清空回收站，不清理下载目录。程序跳过重解析点，删除前复核文件路径、时间、大小和链接数。无权限、只读、独占打开失败或属性发生变化的候选项会跳过。扫描清单只保存在进程内存中。界面使用本机 WebView2，运行时数据存放在 `%LOCALAPPDATA%\JingPan\WebView2`。
+全盘分析与清理清单独立。净盘不自动清空回收站，不清理下载目录。程序跳过重解析点，删除前复核文件路径、时间、大小和链接数。无权限、只读、独占打开失败或属性发生变化的候选项会跳过。扫描清单只保存在进程内存中。界面使用本机 WebView2，普通模式与管理员模式的运行时数据分别存放在 `%LOCALAPPDATA%\JingPan\WebView2` 和 `%LOCALAPPDATA%\JingPan\WebView2-Admin`。
 
 ## 从源码构建
 
@@ -91,4 +101,4 @@ go build -trimpath -ldflags="-s -w -H windowsgui" -o JingPan.exe .
 
 macOS 端可运行 `go test -race -cover ./...`。已安装 Python Playwright 和 Google Chrome 时，运行 `python3 tests/ui_smoke.py`，在临时目录使用合成数据检查自动发现环境、推荐清理、AppData 清理范围、聊天软件保护提示、软件列表与卸载确认、退出等待和复扫。可设置 UI_CAPTURES 指向现有文件夹保存截图。非 Windows 测试使用替代文件操作，无法覆盖实际的 Windows 文件句柄删除和 WebView2 启动。
 
-本版本未进行代码签名。第三方许可证见 THIRD_PARTY_NOTICES.txt。
+本版本未进行代码签名，Windows 授权弹窗可能显示未知发布者。请核对来源和校验值后再授权。第三方许可证见 THIRD_PARTY_NOTICES.txt。

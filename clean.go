@@ -11,6 +11,7 @@ type result struct {
 	Bytes          int64
 	Files, Skipped int
 	Issues         []string
+	Denied         int
 	Stopped        bool
 }
 
@@ -42,6 +43,7 @@ func plan(r *report, ids []int) ([]*item, error) {
 // Only the application's private scan snapshot supplies paths for deletion.
 func clean(ctx context.Context, items []*item, tick progress) result {
 	var out result
+	var failures scanIssues
 	var checked time.Time
 	started := map[string]bool{}
 	var busy map[string]string
@@ -70,7 +72,8 @@ func clean(ctx context.Context, items []*item, tick progress) result {
 				tick("正在清理", out.Files+out.Skipped)
 			}
 			if err := removeChecked(f); err != nil {
-				skip(f.path, err.Error())
+				skip(f.path, failures.classify(err))
+				out.Denied = failures.Denied
 				continue
 			}
 			out.Files++

@@ -63,10 +63,10 @@ type disk struct {
 	Free, Total uint64
 }
 type report struct {
-	Groups   []*group
-	Items    []*item
-	Disks    []disk
-	Warnings []string
+	Groups []*group
+	Items  []*item
+	Disks  []disk
+	scanIssues
 }
 type progress func(string, int)
 type layout struct{ home, local, roaming, system, programData string }
@@ -120,6 +120,8 @@ func contains(parent, child string) bool {
 	return a == b || strings.HasPrefix(b, strings.TrimSuffix(a, string(filepath.Separator))+string(filepath.Separator))
 }
 
+var errLinkedDirectory = errors.New("目录含链接或重解析点")
+
 func safeDirectory(path string) error {
 	if !filepath.IsAbs(path) || filepath.Dir(path) == path || !localPath(path) {
 		return errors.New("请选择本地磁盘中的子目录")
@@ -129,8 +131,11 @@ func safeDirectory(path string) error {
 		if err != nil {
 			return err
 		}
-		if !info.IsDir() || linked(info) {
-			return errors.New("目录含链接或重解析点")
+		if linked(info) {
+			return errLinkedDirectory
+		}
+		if !info.IsDir() {
+			return errors.New("路径不是目录")
 		}
 	}
 	return nil
@@ -191,12 +196,17 @@ func scan(ctx context.Context, roots []source, now time.Time, tick progress) *re
 			if err != nil {
 				if !errors.Is(err, fs.ErrNotExist) {
 					g.Skipped++
-					r.warn(root.Path, err)
+					r.issue(root.Path, err)
 				}
 				continue
 			}
 			if linked(info) || !info.Mode().IsRegular() {
 				g.Skipped++
+				if linked(info) {
+					g.Links++
+				} else {
+					r.issue(root.Path, errors.New("非普通文件"))
+				}
 				continue
 			}
 			i := &item{ID: len(r.Items) + 1, Kind: g.ID, Path: filepath.Dir(root.Path), Single: root.Path}
@@ -207,9 +217,12 @@ func scan(ctx context.Context, roots []source, now time.Time, tick progress) *re
 			continue
 		}
 		if err := safeDirectory(root.Path); err != nil {
-			if !errors.Is(err, fs.ErrNotExist) {
+			if errors.Is(err, errLinkedDirectory) {
 				g.Skipped++
-				r.warn(root.Path, err)
+				g.Links++
+			} else if !errors.Is(err, fs.ErrNotExist) {
+				g.Skipped++
+				r.issue(root.Path, err)
 			}
 			continue
 		}
@@ -240,7 +253,7 @@ func scan(ctx context.Context, roots []source, now time.Time, tick progress) *re
 			entries, err := os.ReadDir(dir)
 			if err != nil {
 				g.Skipped++
-				r.warn(dir, err)
+				r.issue(dir, err)
 				return
 			}
 			if browser(g.ID) && !protect && !i.Profile && isEnvironment(dir, entries, fingerprint(g.ID), dir == root.Path) {
@@ -258,7 +271,7 @@ func scan(ctx context.Context, roots []source, now time.Time, tick progress) *re
 						g.Links++
 					}
 					if err != nil {
-						r.warn(path, err)
+						r.issue(path, err)
 					}
 					continue
 				}
@@ -292,11 +305,6 @@ func scan(ctx context.Context, roots []source, now time.Time, tick progress) *re
 	r.Disks = volumes(seen)
 	markBusy(r.Groups)
 	return r
-}
-func (r *report) warn(path string, err error) {
-	if len(r.Warnings) < 8 {
-		r.Warnings = append(r.Warnings, path+" · "+err.Error())
-	}
 }
 func record(i *item, g *group, path string, info os.FileInfo, now time.Time, protect bool) {
 	size := info.Size()

@@ -27,14 +27,14 @@ type location struct {
 	Folder      int
 }
 type analysis struct {
-	Roots                []folder
-	Large, Highlights    []location
-	Found                []source
-	Unknown              []string
-	Links, Errors, Files int
-	Warnings             []string
-	At                   string
-	nodes                []*folder
+	Roots             []folder
+	Large, Highlights []location
+	Found             []source
+	Unknown           []string
+	Links, Files      int
+	scanIssues
+	At    string
+	nodes []*folder
 }
 type listing struct {
 	Current       folder
@@ -55,12 +55,6 @@ func (a *analysis) page(id, offset int) (*listing, error) {
 		p.Rows = append(p.Rows, *a.nodes[index])
 	}
 	return p, nil
-}
-func (a *analysis) issue(path string, err error) {
-	a.Errors++
-	if len(a.Warnings) < 6 {
-		a.Warnings = append(a.Warnings, path+" · "+err.Error())
-	}
 }
 func (a *analysis) largest(rows []location, limit int) []location {
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Total > rows[j].Total })

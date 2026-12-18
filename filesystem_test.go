@@ -28,3 +28,5 @@ func removeChecked(f candidate) error {
 	return os.Remove(f.path)
 }
 func fixedDrives() []string { return nil }
+
+func sharingViolation(err error) bool { return errors.Is(err, syscall.EBUSY) }

@@ -46,6 +46,27 @@ with sync_playwright() as driver:
 
     page.wait_for_selector("[data-check=ads]")
     page.locator(".row:has([data-check=ads])").get_by_text("3 个环境").wait_for()
+    assert "普通模式" in page.locator(".accessMode").inner_text()
+    assert "权限不足，扫描跳过 372 项" in page.locator(".scanNotice").inner_text()
+    click(".scanNotice summary")
+    assert page.locator(".scanNotice details p").count() == 8
+    assert "Access is denied" not in page.locator(".scanNotice").inner_text()
+    click(".scanNotice summary")
+    snap("denied")
+    page.set_viewport_size(dict(width=634, height=460))
+    snap("denied-small")
+    page.set_viewport_size(dict(width=1060, height=804))
+    click("[data-check=bit]")
+    click("[data-elevate]")
+    assert "不会自动删除" in page.locator("dialog").inner_text()
+    click("#grant")
+    page.get_by_text("已取消授权", exact=False).first.wait_for()
+    assert page.locator("[data-check=bit]").is_checked()
+    click("#reset")
+    click("#refresh")
+    page.wait_for_selector(".accessMode")
+    assert "管理员模式" in page.locator(".accessMode").inner_text()
+    assert page.locator("[data-elevate]").count() == 0
     click("#recommend")
     summary = page.locator("dialog").inner_text()
     assert "Telegram" not in summary and "QQ" not in summary and "微信" in summary
