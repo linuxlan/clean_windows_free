@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -18,7 +19,8 @@ func TestUIBridge(t *testing.T) {
 		t.Skip("interactive smoke test")
 	}
 	base := fixture(t)
-	root := filepath.Join(base, "AppData")
+	appData := filepath.Join(base, "AppData")
+	root := filepath.Join(appData, "Local")
 	add := func(p string, mb int64) {
 		path := put(t, root, p, 0)
 		if e := os.Truncate(path, mb<<20); e != nil {
@@ -36,12 +38,34 @@ func TestUIBridge(t *testing.T) {
 	}
 	custom := filepath.Join(base, "other")
 	put(t, custom, "UserA/Default/GPUCache/index", 44)
-	s := session{layout: layout{local: root}, open: func(string) error { return nil }}
+	add("../Roaming/Telegram Desktop/data/sample", 2260)
+	add("../LocalLow/Sample/GameData/texture", 490)
+	add("../../Windows/Minidump/system.dmp", 633)
+	add("../../Windows/Logs/CBS/CbsPersist_20260517.cab", 352)
+	add("../../Downloads/demo-project/video.mp4", 4600)
+	add("../../Apps/AdsPower Cache/06331a/Default/GPUCache/index", 1200)
+	add("../../Apps/Other/Default/Preferences", 11)
+	add("../../Apps/Other/Local State", 1)
+	add("Microsoft/Windows/Explorer/thumbcache_96.db", 132)
+	add("NVIDIA/DXCache/test.bin", 347)
+	add("Microsoft/Windows/WER/ReportArchive/a/Report.wer", 2)
+	add("../../Program Files/Studio/Library/main.dat", 980)
+	var apps catalog
+	apps.add(application{Name: "Studio", Publisher: "Example Inc.", Version: "5.2.1", Path: filepath.Join(base, "Program Files", "Studio"), Estimate: 1024 << 20, Scope: "系统", Method: "exe"})
+	apps.add(application{Name: "AdsPower Global", Scope: "用户", Path: filepath.Join(root, "adspower_global"), Estimate: 410 << 20})
+	apps.add(application{Name: "比特指纹浏览器", Scope: "系统", Path: filepath.Join(root, "BitBrowser"), Estimate: 370 << 20})
+	apps.add(application{Name: "Example Notes", Scope: "应用包", Version: "2.1"})
+	s := session{state: state{Drives: []string{base}, AppData: appData}, layout: layout{local: root, roaming: filepath.Join(appData, "Roaming"), system: filepath.Join(base, "Windows")},
+		installed: func(context.Context) *catalog { return &apps },
+		open:      func(string) error { return nil }, launch: func(string, application) error { return nil }}
 	in := json.NewDecoder(os.Stdin)
 	for {
 		var q request
 		if in.Decode(&q) != nil {
 			return
+		}
+		if q.Op == "analyze" && q.Path != "" {
+			q.Path = base
 		}
 		if q.Op == "add" {
 			q.Path = custom

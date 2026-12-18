@@ -43,13 +43,15 @@ func main() {
 		notice("无法定位 Windows 用户目录。")
 		return
 	}
-	s := &session{layout: l, open: func(path string) error {
-		cmd := exec.Command(filepath.Join(l.system, "explorer.exe"), path)
-		if err := cmd.Start(); err != nil {
-			return err
-		}
-		return cmd.Process.Release()
-	}}
+	s := &session{layout: l, installed: installed, launch: launch,
+		state: state{Drives: fixedDrives(), AppData: filepath.Join(l.home, "AppData")},
+		open: func(path string) error {
+			cmd := exec.Command(filepath.Join(l.system, "explorer.exe"), path)
+			if err := cmd.Start(); err != nil {
+				return err
+			}
+			return cmd.Process.Release()
+		}}
 	metrics := user32.NewProc("GetSystemMetrics")
 	width, _, _ := metrics.Call(0)
 	height, _, _ := metrics.Call(1)
@@ -62,7 +64,7 @@ func main() {
 	scale := func(px uint) uint { return px * uint(dpi) / 96 }
 	view := webview.NewWithOptions(webview.WebViewOptions{
 		AutoFocus: true, DataPath: filepath.Join(l.local, "JingPan", "WebView2"),
-		WindowOptions: webview.WindowOptions{Title: "净盘 · 磁盘清理", IconId: 1, Width: min(scale(1080), uint(width)*95/100), Height: min(scale(840), uint(height)*90/100), Center: true},
+		WindowOptions: webview.WindowOptions{Title: "净盘 2.0 · 磁盘清理", IconId: 1, Width: min(scale(1080), uint(width)*95/100), Height: min(scale(840), uint(height)*90/100), Center: true},
 	})
 	if view == nil {
 		notice("无法创建窗口，请检查可用磁盘空间与 WebView2 运行时。")

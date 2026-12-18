@@ -135,3 +135,18 @@ func running() map[string]string {
 	}
 	return busy
 }
+
+func fixedDrives() []string {
+	mask, err := windows.GetLogicalDrives()
+	if err != nil {
+		return nil
+	}
+	var paths []string
+	for ch := 'A'; ch <= 'Z'; ch++ {
+		root := string(ch) + ":\\"
+		if mask&(1<<(ch-'A')) != 0 && localPath(root) {
+			paths = append(paths, root)
+		}
+	}
+	return paths
+}

@@ -61,7 +61,250 @@
   const ofKind = (id) => items().filter((i) => i.Kind === id)
   const enabled = (i) => i.Bytes > 0 && !group(i.Kind).Blocked
   const checked = () => items().filter((i) => selected.has(i.ID))
-  const busy = () => ['scan', 'clean', 'rescan'].includes(state.Phase)
+  const busy = () =>
+    [
+      'scan',
+      'clean',
+      'rescan',
+      'programs',
+      'measure',
+      'analyze',
+      'matching',
+    ].includes(state.Phase)
+
+  const deepKinds = [
+    'kernel',
+    'reports',
+    'servicing',
+    'thumb',
+    'shaders',
+    'packages',
+  ]
+  const regularItems = () => items().filter((i) => !deepKinds.includes(i.Kind))
+  let mode = 'tree',
+    drive = '',
+    threshold = 100,
+    appFilter = '',
+    appOrder = 'size',
+    appLimit = 60
+  const actionIcons = {
+    kernel: 'dump',
+    reports: 'dump',
+    servicing: 'temp',
+    thumb: 'folder',
+    shaders: 'gpu',
+    packages: 'folder',
+  }
+  const shortPath = (path) => path.split(/[\\/]/).filter(Boolean).at(-1) || path
+  function analysisControls() {
+    return `<div class="controls scancontrols">
+      <select id="drive" aria-label="选择磁盘"><option value="">全部固定磁盘</option>${(state.Drives || []).map((d) => `<option value="${esc(d)}" ${drive === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
+      <button data-analyze="drive" class="primary">${icon('drive')}开始分析</button>
+      <button data-analyze="appdata" class="outline" title="${esc(state.AppData)}">分析 AppData</button></div>`
+  }
+  function locationButton(id) {
+    return `<button class="more" title="打开所在目录" aria-label="打开所在目录" data-locate="${id}">${icon('folder')}</button>`
+  }
+  function contentsPage() {
+    const p = state.Page
+    if (!p) return ''
+    const n = p.Current
+    const folders = p.Rows || []
+    return `<div class="pathline foldertitle">
+      ${n.Parent >= 0 ? `<button class="outline" data-node="${n.Parent}">上一级</button>` : ''}
+      <b class="path">${esc(n.Path)}</b>${locationButton(n.ID)}
+      <strong class="num right">${bytes(n.Total)}</strong>
+    </div>
+    <p class="note">${amt(n.Files)} 个文件，含子目录 · 当前层文件占用 ${bytes(n.Direct)} · ${amt(p.Count)} 个子目录</p>
+    ${
+      folders.length
+        ? `<div class="panel"><div class="usage head"><span>子目录</span><span>占当前目录</span><span class="num">文件数</span><span class="num">占用</span></div>
+    ${folders
+      .map((r) => {
+        const ratio = n.Total ? (100 * r.Total) / n.Total : 0
+        return `<div class="usage">
+        <button class="entry" data-node="${r.ID}" title="${esc(r.Path)}">${icon('folder')}<span class="path">${esc(shortPath(r.Path))}</span></button>
+        <div class="ratio"><div><i style="width:${ratio}%"></i></div>${ratio.toFixed(1)}%</div>
+        <span class="num dim">${amt(r.Files)}</span><b class="num">${bytes(r.Total)}</b>${locationButton(r.ID)}
+      </div>`
+      })
+      .join('')}</div>`
+        : '<div class="panel empty">没有可继续展开的子目录，可打开当前目录查看文件。</div>'
+    }
+    ${
+      p.Count > 80
+        ? `<div class="line pager"><button class="outline" data-node="${n.ID}" data-offset="${p.Offset - 80}" ${!p.Offset ? 'disabled' : ''}>上一页</button>
+    ${p.Offset + 1}–${p.Offset + folders.length} / ${p.Count}
+    <button class="outline" data-node="${n.ID}" data-offset="${p.Offset + 80}" ${p.Offset + 80 >= p.Count ? 'disabled' : ''}>下一页</button></div>`
+        : ''
+    }`
+  }
+  function rankedLocations(a) {
+    const big = mode === 'large'
+    const rows = big
+      ? (a.Large || []).filter((x) => x.Total >= threshold * 1024 * 1024)
+      : a.Highlights || []
+    return `<div class="tools"><p class="note">${big ? '所有已分析目录中最大的 500 个文件，可打开所在目录核对。' : '重点目录与系统文件，最多 200 项。部分路径存在包含关系，请勿相加。'}</p>
+    ${big ? `<select aria-label="文件大小" id="threshold">${[100, 500, 1024].map((v) => `<option value="${v}" ${v === threshold ? 'selected' : ''}>至少 ${v === 1024 ? '1 GB' : v + ' MB'}</option>`).join('')}</select>` : ''}</div>
+    <div class="panel">${
+      rows.length
+        ? rows
+            .map(
+              (r) => `<div class="pathline location">
+      <div class="path"><b>${esc(r.Label || shortPath(r.Path))}</b><small>${esc(r.Path)}</small></div>
+      <b class="num right">${bytes(r.Total)}</b><button class="link" data-node="${r.Folder}">查看目录</button>${locationButton(r.Folder)}
+    </div>`,
+            )
+            .join('')
+        : '<div class="empty">当前范围内没有匹配的项目</div>'
+    }</div>`
+  }
+  function analysisView() {
+    const a = state.Analysis
+    return `<div class="tools"><h1>全盘分析</h1>${analysisControls()}</div>
+      ${
+        !a
+          ? `<div class="panel intro"><h2>找到占空间最大的目录和文件</h2>
+        <p class="note">按盘符分析或选择全部固定磁盘，同时查找迁移过的 AdsPower 和比特浏览器环境。分析只读取文件属性，不会删除文件。</p>
+        <div class="pathline"><div class="path"><b>当前用户的 AppData</b><small>${esc(state.AppData)} · Local、LocalLow、Roaming</small></div><button data-analyze="appdata" class="link">单独分析</button></div></div>
+        <div class="panel disks">${disks()}</div>`
+          : `<div class="note">${esc(a.At)} 完成 · ${amt(a.Files)} 个文件 · 跳过 ${amt(a.Links)} 个链接和 ${amt(a.Errors)} 个无法读取的项目
+      ${a.Warnings?.length ? `<details><summary>查看部分原因</summary>${a.Warnings.map((w) => '<p class="path">' + esc(w) + '</p>').join('')}</details>` : ''}</div>
+      ${state.Stale ? '<div class="notice warn">清理后磁盘内容已变动，请重新分析以更新排行。</div>' : ''}
+      ${a.Found?.length || pendingDirs().length ? `<div class="notice">新增 ${a.Found?.length || 0} 个指纹浏览器目录 · 待核对 ${pendingDirs().length} 个浏览器目录 <button class="link" data-tab="paths">核对目录</button><button data-tab="rank" class="link">环境排行</button></div>` : ''}
+      <div class="tools subnav"><div class="controls">${[
+        ['tree', '目录占用'],
+        ['large', '大文件'],
+        ['focus', '系统与应用'],
+      ]
+        .map(
+          ([k, title]) =>
+            `<button data-mode="${k}" aria-pressed="${mode === k}">${title}</button>`,
+        )
+        .join('')}</div>
+      ${mode === 'tree' && a.Roots.length > 1 ? `<div class="controls">${a.Roots.map((r) => `<button class="outline" data-node="${r.ID}">${esc(r.Path)} · ${bytes(r.Total)}</button>`).join('')}</div>` : ''}</div>
+      ${mode === 'tree' ? contentsPage() : rankedLocations(a)}
+      <p class="note">按可读取文件的逻辑大小统计。硬链接可能重复计数，压缩文件、稀疏文件和受限目录会使结果与实际占用不同。</p>`
+      }`
+  }
+  function windowsView() {
+    return `<div class="tools"><div><h1>Windows 深度清理</h1><small>可逐项选择，默认全部保留</small></div></div>
+    <div class="panel"><div class="row head"><span></span><span>清理项目</span><span class="num optional">目录占用</span><span class="num">可清理</span></div>
+    ${groups()
+      .filter((g) => deepKinds.includes(g.ID))
+      .map(summaryRow)
+      .join('')}</div>
+    <p class="note">排查故障期间请保留转储和日志。部分系统文件需要权限或正被占用，净盘会跳过。</p>
+    <h2>由 Windows 处理</h2><p class="note">在系统窗口中核对并执行，完成后请重新扫描。删除旧系统后可能无法回退 Windows 版本。</p>
+    <div class="panel">${[
+      [
+        'cleanup',
+        '更新缓存和旧系统',
+        '打开磁盘清理，选择「清理系统文件」后查看可清项目。',
+        '打开磁盘清理',
+      ],
+      [
+        'storage',
+        '临时文件和传递优化',
+        '在存储设置中核对临时文件，注意保留下载内容。',
+        '打开存储设置',
+      ],
+      [
+        'recycle',
+        '回收站',
+        '先检查是否有需要还原的文件，再决定是否清空。',
+        '查看回收站',
+      ],
+    ]
+      .map(
+        ([k, t, h, b]) =>
+          `<div class="pathline location"><div><b>${t}</b><small>${h}</small></div><button data-system="${k}" class="outline">${b}</button></div>`,
+      )
+      .join('')}</div>`
+  }
+  function programsList() {
+    const list = state.Catalog?.Apps || []
+    const visible = list
+      .map((x, id) => ({ ...x, id, measured: state.Catalog?.Sizes?.[id] }))
+      .filter((x) =>
+        (x.Name + ' ' + x.Publisher + ' ' + x.Path)
+          .toLowerCase()
+          .includes(appFilter.trim().toLowerCase()),
+      )
+    if (appOrder === 'Name')
+      visible.sort((a, b) => a.Name.localeCompare(b.Name, 'zh-CN'))
+    else if (appOrder === 'Date')
+      visible.sort((a, b) => b.Date.localeCompare(a.Date))
+    else if (appOrder === 'measured')
+      visible.sort((a, b) => (b.measured ?? -1) - (a.measured ?? -1))
+    else
+      visible.sort(
+        (a, b) => (b.measured ?? b.Estimate) - (a.measured ?? a.Estimate),
+      )
+    return `<p class="note">匹配 ${amt(visible.length)} 款软件。全盘分析可匹配安装目录，点击「分析」可单独统计。共用目录请勿重复相加。</p>
+    <div class="panel">${
+      visible
+        .slice(0, appLimit)
+        .map(
+          (a) => `<div class="program">
+     <div class="path"><b>${esc(a.Name)}</b><small>${[a.Scope, a.Publisher, a.Version, a.Date].filter(Boolean).map(esc).join(' · ')}</small>${a.Path ? `<small>${esc(a.Path)}</small>` : ''}</div>
+     <div class="num"><b>${a.measured != null ? bytes(a.measured) : a.Estimate ? bytes(a.Estimate) : '—'}</b><small>${a.measured != null ? '目录实测' : '登记大小'}</small><small>${a.measured != null && a.Estimate ? '登记 ' + bytes(a.Estimate) : ''}</small></div>
+     <div class="controls">
+     ${a.Path ? `<button class="more" data-appfolder="${a.id}" title="打开安装目录" aria-label="打开安装目录">${icon('folder')}</button><button class="link" data-measure="${a.id}">分析</button>` : ''}
+     ${a.Method === 'protected' ? '<span class="cache">受保护</span>' : `<button class="outline" data-removeapp="${a.id}">${a.Method === 'settings' ? '去设置卸载' : '卸载'}</button>`}
+     </div></div>`,
+        )
+        .join('') || '<div class="empty">没有找到匹配的软件</div>'
+    }</div>
+    ${visible.length > appLimit ? '<button class="link" id="moreapps">显示更多</button>' : ''}`
+  }
+  function softwareView() {
+    return `<div class="tools"><h1>软件管理</h1><div class="controls">
+      <button class="link" data-system="apps">Windows 应用设置</button>
+      <button data-analyze="all" class="outline">${icon('drive')}全盘分析</button></div></div>
+      ${(state.Catalog?.Warnings || []).map((s) => '<div class="notice warn">' + esc(s) + '</div>').join('')}
+      <div class="controls"><input type="search" id="appsearch" placeholder="搜索软件、发布者或目录" aria-label="搜索软件" value="${esc(appFilter)}">
+      <select id="apporder" aria-label="软件排序">${[
+        ['size', '占用从大到小'],
+        ['measured', '按目录实测大小'],
+        ['Name', '按名称'],
+        ['Date', '最近安装'],
+      ]
+        .map(
+          ([k, t]) =>
+            `<option value="${k}" ${k === appOrder ? 'selected' : ''}>${t}</option>`,
+        )
+        .join('')}</select></div>
+      <div id="programlist">${programsList()}</div>`
+  }
+  function askUninstall(id) {
+    const app = state.Catalog.Apps[id]
+    if (!app || app.Method === 'protected') return
+    const settings = app.Method === 'settings'
+    modal.innerHTML = `<h2 id="modalTitle">${settings ? '前往 Windows 应用设置？' : '启动卸载程序？'}</h2>
+     <p class="path"><b>${esc(app.Name)}</b><br>${esc(app.Publisher)} · ${esc(app.Version)}</p>
+     <p>${settings ? '请在系统列表搜索并核对上述软件，再选择卸载。' : '将启动该软件的交互式卸载程序。'}卸载可能删除软件的账号配置和本地数据，请先备份。</p>
+     <div class="line actions"><button id="cancel" autofocus>取消</button><button class="primary" data-uninstall="${id}">${settings ? '打开应用设置' : '确认启动卸载'}</button></div>`
+    modal.showModal()
+  }
+  function pendingDirs() {
+    return (state.Analysis?.Unknown || []).filter(
+      (p) => !state.Extra?.some((x) => x.Path === p),
+    )
+  }
+  function leads() {
+    const list = pendingDirs()
+    return `<div class="pathline intro panel"><div><b>深度查找浏览器环境</b><small>扫描全部固定磁盘。匹配产品和环境特征的目录会自动加入本次清理范围。</small></div>
+    <button data-analyze="all" class="outline">深度扫描</button></div>
+    ${
+      list.length
+        ? `<details class="config panel"><summary>待核对的浏览器目录（${list.length}）</summary>
+      <p class="note">这些目录有浏览器特征，归属尚未确定。请在原浏览器核实路径后再加入。</p>
+      ${list.map((p, j) => (state.Extra?.some((x) => x.Path === p) ? '' : `<div class="pathline"><span class="path">${esc(p)}</span><div class="controls"><button data-assign="ads" data-id="${j}" class="link">加入 AdsPower</button><button data-assign="bit" data-id="${j}" class="link">加入比特</button></div></div>`)).join('')}</details>`
+        : ''
+    }`
+  }
+
   function notify(msg) {
     const t = $('#toast')
     t.textContent = String(msg)
@@ -79,7 +322,25 @@
         Version: state.Version,
         ...data,
       })
-      if (Op === 'open') return
+      if (['open', 'locate', 'appfolder', 'system', 'uninstall'].includes(Op)) {
+        if (Op === 'uninstall')
+          notify('已请求打开卸载界面，操作完成后请刷新软件列表。')
+        return
+      }
+      if (Op === 'browse') {
+        state.Page = next.Page
+        tab = 'analysis'
+        mode = 'tree'
+        paint()
+        $('main').scrollTop = 0
+        return
+      }
+      if (Op === 'measure' || Op === 'analyze') {
+        if (data.Kind === 'all') drive = ''
+        mode = 'tree'
+        tab = 'analysis'
+      }
+      if (Op === 'programs') tab = 'apps'
       if (next.Version !== state.Version) {
         selected.clear()
         expanded.clear()
@@ -87,6 +348,7 @@
         $('main').scrollTop = 0
       }
       state = next
+      if (state.Phase === 'stopped') notify('操作已停止')
       paint()
     } catch (e) {
       notify(e)
@@ -128,7 +390,7 @@
       roots
         .map(
           (i) =>
-            `<div class="pathline"><span class="path">${esc(i.Path)}</span>${openFolder(i)}</div>`,
+            `<div class="pathline"><span class="path">${state.Discovered?.some((d) => d.Path === i.Path) ? '深度发现 · ' : ''}${esc(i.Single || i.Path)}</span>${openFolder(i)}</div>`,
         )
         .join('') || '<p class="dim">未找到默认目录</p>'
     )
@@ -139,14 +401,16 @@
       fp = ['ads', 'bit'].includes(g.ID)
     const count = list.filter((i) => i.Profile).length
     const hint = !found
-      ? fp
-        ? '未检测到目录，可手动添加'
-        : '未检测到目录'
+      ? g.Skipped
+        ? '目录不可访问，展开查看详情'
+        : fp
+          ? '未检测到目录，可手动添加'
+          : '未检测到目录'
       : g.Blocked || (fp ? count + ' 个环境 · ' : '') + g.Hint
     const show = expanded.has(g.ID)
     return `<div class="row">
     ${check(g.ID, list, '选择' + g.Title)}
-    <div class="name">${icon(g.ID)}<div><b>${g.Title}</b><small class="${found && g.Blocked ? 'warn' : ''}">${esc(hint)}</small></div></div>
+    <div class="name">${icon(actionIcons[g.ID] || g.ID)}<div><b>${g.Title}</b><small class="${found && g.Blocked ? 'warn' : ''}">${esc(hint)}</small></div></div>
     <span class="num optional">${found ? bytes(g.Total) : '—'}</span>
     <span class="num ${g.Bytes ? 'cache' : 'dim'}">${found ? bytes(g.Bytes) : '—'}</span>
     <button class="more" data-more="${g.ID}" aria-label="${g.Title}详情" aria-expanded="${show}">${icon(show ? 'up' : 'down')}</button>
@@ -154,6 +418,7 @@
     show
       ? `<div class="details">
     <p>${g.Hint} · 匹配 ${amt(g.Files)} 个文件${g.Skipped ? ' · 跳过 ' + amt(g.Skipped) + ' 项' : ''}</p>
+    ${fp ? `<p>保留 ${bytes(g.Total - g.Bytes)} · 含识别出的内核 ${bytes(g.Kernels)}、备份 ${bytes(g.Backups)}</p>` : ''}
     ${rootLines(g)}
     ${fp ? '<button class="link" data-rank="' + g.ID + '">查看环境排行</button><button class="link" data-tab="paths">添加目录</button>' : ''}
   </div>`
@@ -162,11 +427,16 @@
   }
   function home() {
     const chart = disks()
-    return `${chart ? '<div class="panel disks">' + chart + '</div>' : ''}
-  <div class="tools"><div><h1>清理项目</h1><small>共匹配 ${bytes(sum(groups()))}</small></div><button class="link" data-tab="paths">${icon('folder')}管理扫描目录</button></div>
-  <div class="panel"><div class="row head">${check('all', items(), '全选可清理项目')}<span>项目</span><span class="num optional">目录占用</span><span class="num">可清理</span></div>
-  ${groups().map(summaryRow).join('')}</div>
-  <p class="note">按文件大小估算。关闭正在运行的浏览器并重新扫描后，可选择相应缓存。</p>`
+    return `<div class="tools"><h1>空间清理</h1><div class="controls"><button class="link" data-analyze="appdata">分析 AppData</button>
+    <button class="outline" data-analyze="all">${icon('drive')}全盘分析与浏览器深扫</button></div></div>
+   ${chart ? '<div class="panel disks">' + chart + '</div>' : ''}
+  <div class="tools"><div><h2>常规清理</h2><small>可选 ${bytes(sum(regularItems().filter(enabled)))}</small><button class="link" data-tab="windows">深度清理 ${bytes(sum(groups().filter((g) => deepKinds.includes(g.ID))))}</button></div><button class="link" data-tab="paths">${icon('folder')}管理扫描目录</button></div>
+  <div class="panel"><div class="row head">${check('all', regularItems(), '全选常规清理项目')}<span>项目</span><span class="num optional">目录占用</span><span class="num">可清理</span></div>
+  ${groups()
+    .filter((g) => !deepKinds.includes(g.ID))
+    .map(summaryRow)
+    .join('')}</div>
+  <p class="note">按文件大小估算。已跳过 ${amt(sum(groups(), 'Links'))} 个链接。退出运行中的浏览器后请重新扫描。</p>`
   }
   function ranking() {
     return items()
@@ -211,7 +481,7 @@
   <div id="ranks">${rankRows()}</div>`
   }
   function directories() {
-    return `<h1>扫描目录</h1><p class="note">自动查找当前用户的常用路径。若浏览器缓存已迁移，请添加新的专用目录，本次运行有效。</p>
+    return `<h1>扫描目录</h1><p class="note">自动查找当前用户的常用路径。若浏览器缓存已迁移，请添加新的专用目录，本次运行有效。</p>${leads()}
   ${['ads', 'bit']
     .map((id) => {
       const g = group(id)
@@ -252,7 +522,8 @@
   }
   function message() {
     const r = state.Result
-    const skipped = sum(groups(), 'Skipped')
+    const links = sum(groups(), 'Links')
+    const skipped = sum(groups(), 'Skipped') - links
     const warnings = state.Report?.Warnings || []
     const details = (list) =>
       `<details><summary>查看原因</summary>${list.map((s) => '<p>' + esc(s) + '</p>').join('')}</details>`
@@ -261,7 +532,7 @@
         ? `<div role="status" class="notice">${r.Stopped ? '清理已停止' : '清理结束'}，已删除 ${amt(r.Files)} 个文件，合计 ${bytes(r.Bytes)}。${r.Skipped ? '跳过 ' + amt(r.Skipped) + ' 个文件。' : ''}${diskChanges()}${r.Issues?.length ? details(r.Issues) : ''}</div>`
         : '') +
       (skipped
-        ? `<div class="notice warn">扫描已跳过 ${amt(skipped)} 个链接或无法访问的项目。${warnings.length ? details(warnings) : ''}</div>`
+        ? `<div class="notice warn">有 ${amt(skipped)} 项无法读取，部分结果可能偏小。${warnings.length ? details(warnings) : ''}</div>`
         : '')
     )
   }
@@ -276,21 +547,44 @@
       b.setAttribute('aria-current', String(tab === b.dataset.tab))
       b.disabled = busy()
     })
-    $('#refresh').innerHTML = busy() ? '停止' : icon('refresh') + '重新扫描'
+    $('#refresh').innerHTML = busy()
+      ? '停止'
+      : icon('refresh') +
+        (tab === 'apps'
+          ? '刷新软件'
+          : tab === 'analysis'
+            ? '重新分析'
+            : '重新扫描')
     if (busy()) {
       const label = {
         scan: '正在扫描磁盘',
         clean: '正在清理所选文件',
         rescan: '正在复测磁盘空间',
+        programs: '正在读取已安装软件',
+        analyze: '正在分析空间并查找浏览器环境',
+        measure: '正在统计安装目录',
+        matching: '正在核对浏览器与系统缓存',
       }[state.Phase]
+      if ($('.work') && $('.work h1').textContent === label) {
+        $('.work p').textContent =
+          state.Label + ' · ' + amt(state.Count) + ' 个文件'
+        return
+      }
       content.innerHTML = `<section class="work"><h1>${label}</h1><div class="track"></div><p>${esc(state.Label)} · ${amt(state.Count)} 个文件</p>${message()}</section>`
       bottom.innerHTML = '<span class="dim">所有操作仅在本机执行</span>'
       return
     }
     content.innerHTML =
-      message() +
+      (tab === 'home' || tab === 'windows' || tab === 'rank' ? message() : '') +
       (state.Report
-        ? { home, rank, paths: directories }[tab]()
+        ? {
+            home,
+            rank,
+            paths: directories,
+            analysis: analysisView,
+            windows: windowsView,
+            apps: softwareView,
+          }[tab]()
         : '<div class="empty"><h1>扫描已停止</h1><p>请重新扫描以查看完整结果。</p><button id="restart" class="primary">重新扫描</button></div>')
     if ($('#kind')) {
       $('#kind').value = kind
@@ -299,7 +593,12 @@
     document
       .querySelectorAll('[data-mixed]')
       .forEach((el) => (el.indeterminate = true))
-    finish()
+    if (['analysis', 'apps', 'paths'].includes(tab)) {
+      bottom.innerHTML =
+        tab === 'apps'
+          ? '<span class="dim">卸载独立于缓存清理，指纹浏览器受保护。</span><button class="outline" data-tab="analysis">全盘分析</button>'
+          : '<span class="dim">分析不会删除文件。清理前可核对目录与大小。</span><button class="outline" data-tab="home">返回空间清理</button>'
+    } else finish()
   }
   function confirmClean() {
     const list = checked()
@@ -315,8 +614,8 @@
         : ''
     })
     .join('')}
-  <details class="review"><summary>核对所选目录（${list.length}）</summary>${list.map((i) => `<p class="path">${esc(i.Path)} · ${bytes(i.Bytes)}</p>`).join('')}</details>
-  <p class="note">缓存会随使用重新生成。清理不会移除浏览器环境。实际可用空间以复测为准。</p>
+  <details class="review"><summary>核对所选目录（${list.length}）</summary>${list.map((i) => `<p class="path">${esc(i.Single || i.Path)} · ${bytes(i.Bytes)}</p>`).join('')}</details>
+  <p class="note">日志和转储删除后无法恢复。清理不会移除浏览器环境，实际可用空间以复测为准。</p>
   <div class="line actions"><button id="cancel" autofocus>取消</button><button class="primary" id="confirm">确认删除</button></div>`
     modal.showModal()
   }
@@ -324,7 +623,41 @@
     const b = e.target.closest('button')
     if (!b || b.disabled || b.closest('form')) return
     const a = b.dataset
-    if (a.tab || a.rank) {
+    if (a.analyze)
+      run('analyze', {
+        Kind: a.analyze,
+        Path: a.analyze === 'drive' ? drive : '',
+      })
+    else if (a.node !== undefined)
+      run('browse', { Index: +a.node, Offset: +a.offset || 0 })
+    else if (a.locate !== undefined) run('locate', { Index: +a.locate })
+    else if (a.mode) {
+      mode = a.mode
+      paint()
+    } else if (a.system) run('system', { Kind: a.system })
+    else if (a.appfolder !== undefined)
+      run('appfolder', { Index: +a.appfolder })
+    else if (a.measure !== undefined) {
+      const node = state.Catalog.Folders?.[a.measure]
+      if (node != null) run('browse', { Index: node })
+      else run('measure', { Index: +a.measure })
+    } else if (a.removeapp !== undefined) askUninstall(+a.removeapp)
+    else if (a.uninstall !== undefined) {
+      modal.close()
+      run('uninstall', { Index: +a.uninstall, Confirm: true })
+    } else if (a.assign) {
+      run('add', { Kind: a.assign, Path: pendingDirs()[+a.id] })
+    } else if (a.tab || a.rank) {
+      if (a.tab === 'apps' && !state.Catalog) {
+        run('programs')
+        return
+      }
+      if (
+        tab !== a.tab &&
+        (!['home', 'rank'].includes(tab) ||
+          !['home', 'rank'].includes(a.tab || 'rank'))
+      )
+        selected.clear()
       if (a.rank) {
         kind = a.rank
         search = ''
@@ -342,7 +675,21 @@
     else if (a.remove) run('remove', { Index: +a.remove })
     else
       switch (b.id) {
+        case 'moreapps':
+          appLimit += 60
+          paint()
+          break
         case 'refresh':
+          if (!busy() && tab === 'apps') {
+            run('programs')
+            break
+          }
+          if (!busy() && tab === 'analysis') {
+            if (state.Analysis?.Roots?.[0]?.Path === state.AppData)
+              run('analyze', { Kind: 'appdata' })
+            else run('analyze', { Kind: 'drive', Path: drive })
+            break
+          }
         case 'restart':
           run(busy() ? 'stop' : 'scan')
           break
@@ -376,12 +723,27 @@
   document.addEventListener('change', (e) => {
     const el = e.target,
       id = el.dataset.check
+    if (el.id === 'drive') {
+      drive = el.value
+      return
+    }
+    if (el.id === 'threshold') {
+      threshold = +el.value
+      paint()
+      return
+    }
+    if (el.id === 'apporder') {
+      appOrder = el.value
+      appLimit = 60
+      paint()
+      return
+    }
     if (id) {
       const list =
         id === 'rank'
           ? ranking()
           : id === 'all'
-            ? items()
+            ? regularItems()
             : group(id)
               ? ofKind(id)
               : items().filter((i) => i.ID === +id)
@@ -400,6 +762,11 @@
     }
   })
   document.addEventListener('input', (e) => {
+    if (e.target.id === 'appsearch') {
+      appFilter = e.target.value
+      appLimit = 60
+      $('#programlist').innerHTML = programsList()
+    }
     if (e.target.id === 'search') {
       search = e.target.value
       limit = 80

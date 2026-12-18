@@ -27,3 +27,4 @@ func removeChecked(f candidate) error {
 	}
 	return os.Remove(f.path)
 }
+func fixedDrives() []string { return nil }
